@@ -1,0 +1,82 @@
+/* The push-to-talk pill. The window is transparent; only the pill is drawn. */
+
+:root {
+  color-scheme: dark;
+  font: 13px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #f2f2f2;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+}
+
+.pill {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: rgba(24, 24, 24, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.pill[data-state="idle"] { opacity: 0; }
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ff5f56;
+  flex: 0 0 auto;
+}
+.pill[data-state="listening"] .dot {
+  animation: pulse 1s ease-in-out infinite;
+}
+.pill[data-state="transcribing"] .dot,
+.pill[data-state="done"] .dot {
+  background: #7aa2f7;
+  animation: none;
+}
+.pill[data-state="done"] .dot { background: #7ee787; }
+.pill[data-state="error"] .dot,
+.pill[data-state="done"][data-error] .dot { background: #ff7b72; }
+
+.bars {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  flex: 0 0 auto;
+}
+.bars span {
+  display: block;
+  width: 3px;
+  height: 22px;
+  border-radius: 2px;
+  background: #e8e8e8;
+  transform: scaleY(0.15);
+  transform-origin: center;
+  transition: transform 0.05s linear;
+}
+.pill:not([data-state="listening"]) .bars span {
+  transform: scaleY(0.15);
+  opacity: 0.5;
+}
+
+.label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 220px;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}

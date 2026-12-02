@@ -13,7 +13,7 @@ from pathlib import Path
 from tinygrad import Device, Tensor, dtypes, nn
 from llm_model import DenseConfig, Transformer
 
-SUPPORTED_ARCHITECTURES = {"LlamaForCausalLM", "Qwen2ForCausalLM"}
+SUPPORTED_ARCHITECTURES = {"LlamaForCausalLM", "Qwen2ForCausalLM", "GptOssForCausalLM"}
 
 # HF tensor name -> tinygrad (GGUF-style) name, relative to a layer's "model.layers.N." prefix
 _LAYER_MAP = {
@@ -93,6 +93,9 @@ def load_transformer(model_dir: Path, max_context: int) -> tuple[Transformer, di
     # Copy every tensor onto the compute device and realize it now. Lazy DISK-backed tensors
     # make the JIT produce kernels with the wrong shapes, and the weights must sit in memory anyway.
     raw = {k: v.to(Device.DEFAULT).realize() for k, v in _load_raw_weights(model_dir).items()}
+    if arch == "GptOssForCausalLM":
+        from llm_gptoss import load_gptoss
+        return load_gptoss(raw, cfg, max_context), cfg
     state: dict[str, Tensor] = {
         "token_embd.weight": raw["model.embed_tokens.weight"],
         "output_norm.weight": raw["model.norm.weight"],

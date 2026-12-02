@@ -1,11 +1,15 @@
 {
   "name": "tinytracks",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Desktop app: Electron UI backed by a bundled Python server running tinygrad",
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder"
+    "prestart": "node build/compile-fn-helper.js",
+    "dist": "electron-builder",
+    "predist": "node build/compile-fn-helper.js",
+    "dist:mas": "node build/compile-fn-helper.js && electron-builder --mac mas",
+    "dist:dir": "node build/compile-fn-helper.js && electron-builder --mac --dir"
   },
   "devDependencies": {
     "electron": "^33.0.0",
@@ -30,10 +34,33 @@
           "!data/**",
           "!venv/**"
         ]
+      },
+      {
+        "from": "python/venv/lib/python3.12/site-packages",
+        "to": "python/site-packages",
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/*.pyc"
+        ]
       }
     ],
     "mac": {
-      "target": "dmg"
+      "target": "dmg",
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "TinyTracks records your voice while you hold the Fn key, then transcribes it with Whisper on this Mac."
+      },
+      "extraResources": [
+        {
+          "from": "build/bin",
+          "to": "bin",
+          "filter": [
+            "tinytracks-fn-key"
+          ]
+        }
+      ]
     },
     "win": {
       "target": "nsis"
@@ -41,6 +68,15 @@
     "linux": {
       "target": "AppImage"
     },
-    "afterPack": "build/adhoc-sign.js"
+    "mas": {
+      "category": "public.app-category.developer-tools",
+      "entitlements": "build/entitlements.mas.plist",
+      "entitlementsInherit": "build/entitlements.mas.inherit.plist",
+      "provisioningProfile": "build/embedded.provisionprofile",
+      "hardenedRuntime": true,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "TinyTracks records your voice while you hold the Fn key, then transcribes it with Whisper on this Mac."
+      }
+    }
   }
 }

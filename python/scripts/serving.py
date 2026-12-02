@@ -19,6 +19,7 @@ from downloads import Busy, DownloadManager
 from gpu_worker import GpuWorker
 from llm_loader import SUPPORTED_ARCHITECTURES
 from llm_runtime import ContextTooLong, LoadedModel, TextStreamer
+from kernel_cache import best_width
 from store import Store
 from whisper_runtime import LoadedWhisper
 from vl_runtime import ImageNotSupported, LoadedVLM, FAMILIES as VL_FAMILIES
@@ -103,7 +104,8 @@ class Serving:
             return LoadedWhisper(model_id, self.model_dir(model_id))
         if arch in VISION_ARCHITECTURES:
             return LoadedVLM(model_id, self.model_dir(model_id), VISION_MAX_CONTEXT)
-        return LoadedModel(model_id, self.model_dir(model_id), self.max_context)
+        return LoadedModel(model_id, self.model_dir(model_id), self.max_context,
+                           tuned_width=best_width(self.store, model_id))
 
     def accepts_images(self, model_id: str) -> bool:
         return CATALOG_BY_ID[model_id]["architecture"] in VISION_ARCHITECTURES

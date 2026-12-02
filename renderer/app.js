@@ -35,7 +35,7 @@ function formatWhen(epochSeconds) {
 
 // ----- tabs ---------------------------------------------------------------------
 
-let activeTab = 'dashboard';
+let activeTab = 'models';
 
 document.querySelectorAll('.tab').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -172,57 +172,77 @@ function buildModelRow(model) {
   return row;
 }
 
+// The table refreshes once a second. Each write below is skipped when the value has not changed,
+// so an idle row does no DOM work and nothing repaints while another row downloads.
+function setText(node, value) {
+  if (node.textContent !== value) node.textContent = value;
+}
+function setClass(node, value) {
+  if (node.className !== value) node.className = value;
+}
+function setAttr(node, name, value) {
+  if (node.getAttribute(name) !== value) node.setAttribute(name, value);
+}
+function setWidth(node, percent) {
+  const value = `${percent}%`;
+  if (node.style.width !== value) node.style.width = value;
+}
+
 function updateModelRow(row, m) {
   // Download column
-  row.statusEl.textContent = DOWNLOAD_LABEL[m.status] || m.status.toUpperCase();
-  row.statusEl.className = `mono st st-${m.status}`;
-  row.errEl.textContent = m.error && m.status !== 'ready' ? m.error : '';
-  row.errEl.title = m.error || '';
-  row.fill.style.width = `${m.percent}%`;
+  setText(row.statusEl, DOWNLOAD_LABEL[m.status] || m.status.toUpperCase());
+  setClass(row.statusEl, `mono st st-${m.status}`);
+  const errorText = m.error && m.status !== "ready" ? m.error : "";
+  setText(row.errEl, errorText);
+  setAttr(row.errEl, "title", m.error || "");
+  setWidth(row.fill, m.percent);
 
-  let speed = '';
+  let speed = "";
   const now = Date.now();
   const prev = samples.get(m.id);
-  if (m.status === 'downloading' && prev && now > prev.time && m.bytes_done >= prev.bytes) {
+  if (m.status === "downloading" && prev && now > prev.time && m.bytes_done >= prev.bytes) {
     speed = ` · ${formatBytes(((m.bytes_done - prev.bytes) * 1000) / (now - prev.time))}/s`;
   }
   samples.set(m.id, { bytes: m.bytes_done, time: now });
-  row.progressEl.textContent = `${m.percent.toFixed(1)}%  ${formatBytes(m.bytes_done)} / ${formatBytes(m.size_bytes)}${speed}`;
+  setText(row.progressEl, `${m.percent.toFixed(1)}%  ${formatBytes(m.bytes_done)} / ${formatBytes(m.size_bytes)}${speed}`);
 
-  const busy = m.status === 'verifying';
-  row.dlBtn.disabled = busy || m.status === 'ready';
-  if (m.status === 'downloading') {
-    row.dlBtn.textContent = 'PAUSE';
-    row.onDownload = () => call('POST', `/api/models/${m.id}/download/pause`, 'Pausing download…');
-  } else if (m.status === 'verifying') {
-    row.dlBtn.textContent = 'CHECKING…';
+  const busy = m.status === "verifying";
+  setDisabled(row.dlBtn, busy || m.status === "ready");
+  if (m.status === "downloading") {
+    setText(row.dlBtn, "PAUSE");
+    row.onDownload = () => call("POST", `/api/models/${m.id}/download/pause`, "Pausing download…");
+  } else if (m.status === "verifying") {
+    setText(row.dlBtn, "CHECKING…");
     row.onDownload = null;
-  } else if (m.status === 'ready') {
-    row.dlBtn.textContent = 'DOWNLOADED';
+  } else if (m.status === "ready") {
+    setText(row.dlBtn, "DOWNLOADED");
     row.onDownload = null;
   } else {
-    row.dlBtn.textContent = m.status === 'failed' ? 'RETRY' : m.bytes_done > 0 ? 'RESUME' : 'DOWNLOAD';
-    row.onDownload = () => call('POST', `/api/models/${m.id}/download`, 'Starting download…');
+    setText(row.dlBtn, m.status === "failed" ? "RETRY" : m.bytes_done > 0 ? "RESUME" : "DOWNLOAD");
+    row.onDownload = () => call("POST", `/api/models/${m.id}/download`, "Starting download…");
   }
   // Files can only be deleted while the model is not loaded (eject first) and no transfer is running.
-  const transferring = m.status === 'downloading' || m.status === 'verifying';
-  row.delBtn.disabled = transferring || m.state !== 'downloaded' || (m.status !== 'ready' && m.bytes_done === 0);
+  const transferring = m.status === "downloading" || m.status === "verifying";
+  setDisabled(row.delBtn, transferring || m.state !== "downloaded" || (m.status !== "ready" && m.bytes_done === 0));
 
   // Serving column and transport buttons
-  row.servingEl.textContent = SERVING_LABEL[m.state] || m.state.toUpperCase();
-  row.servingEl.className = `mono st serving-${m.state}`;
-  row.reasonEl.textContent = m.servable ? '' : `Not servable yet (${m.architecture})`;
+  setText(row.servingEl, SERVING_LABEL[m.state] || m.state.toUpperCase());
+  setClass(row.servingEl, `mono st serving-${m.state}`);
+  setText(row.reasonEl, m.servable ? "" : `Not servable yet (${m.architecture})`);
   const [loadBtn, playBtn, pauseBtn, ejectBtn] = row.transport;
-  const canServe = m.status === 'ready' && m.servable;
-  loadBtn.disabled = !canServe || m.state !== 'downloaded';
-  playBtn.disabled = !canServe || m.state === 'live';
-  pauseBtn.disabled = m.state !== 'live';
-  ejectBtn.disabled = m.state === 'downloaded';
-  for (const b of row.transport) {
-    b.title = canServe ? '' : m.servable
-      ? 'Download the model first.'
-      : `This architecture (${m.architecture}) cannot be served yet.`;
-  }
+  const canServe = m.status === "ready" && m.servable;
+  setDisabled(loadBtn, !canServe || m.state !== "downloaded");
+  setDisabled(playBtn, !canServe || m.state === "live");
+  setDisabled(pauseBtn, m.state !== "live");
+  setDisabled(ejectBtn, m.state === "downloaded");
+  const hint = canServe ? "" : m.servable
+    ? "Download the model first."
+    : `This architecture (${m.architecture}) cannot be served yet.`;
+  for (const b of row.transport) setAttr(b, "title", hint);
+}
+
+function setDisabled(button, disabled) {
+  if (button.disabled !== disabled) button.disabled = disabled;
 }
 
 async function onDeleteFiles(id, name) {
@@ -238,11 +258,18 @@ async function onEject(id, name) {
 // Run an action, show the outcome, then refresh.
 async function call(method, path, label) {
   setMsg(label);
+  const started = performance.now();
+  const timed = /\/(load|play)$/.test(path);
   try {
     await api(method, path);
     setMsg('');
   } catch (err) {
     setMsg(err.message, true);
+    if (timed) window.logger.write('error', 'timing', `${path} failed after ${(performance.now() - started).toFixed(0)} ms: ${err.message}`);
+  }
+  if (timed) {
+    const ms = (performance.now() - started).toFixed(0);
+    window.logger.write('info', 'timing', `${path} click to response ${ms} ms`);
   }
   await refreshModels();
 }
@@ -597,13 +624,15 @@ $('kernel-model').addEventListener('change', refreshKernels);
 let backendReady = false;
 let tickCount = 0;
 
+// Only the open menu page does work; the main view (browser and chat) needs none of these panels.
 function refreshActiveTab() {
-  if (!backendReady) return;
+  if (!backendReady || !menuOpen) return;
   if (activeTab === 'dashboard') refreshDashboard();
   if (activeTab === 'beam') refreshBenchmarks();
   if (activeTab === 'kernels') refreshKernels();
   if (activeTab === 'requests') refreshRequests();
   if (activeTab === 'monitor') drawGpu();
+  if (activeTab === 'voice') refreshVoicePanel();
 }
 
 function startPolling() {
@@ -907,3 +936,60 @@ function initBrowser() {
 }
 
 initBrowser();
+
+// ----- menu page --------------------------------------------------------------------
+// The menu covers the main view. Its panels poll only while it is open.
+
+let menuOpen = false;
+
+function setMenuOpen(open) {
+  menuOpen = open;
+  $('settings').hidden = !open;
+  // The main view keeps its layout while the menu is open (visibility, not display: none),
+  // so the browser webviews keep their size and do not come back with a stale, cut-off frame.
+  $('workspace').classList.toggle('covered', open);
+  if (open) refreshActiveTab();
+}
+
+$('menu-open').addEventListener('click', () => setMenuOpen(true));
+$('menu-close').addEventListener('click', () => setMenuOpen(false));
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && menuOpen) setMenuOpen(false);
+});
+
+// ----- layout: drag the divider to resize the chat panel ----------------------------
+
+const CHAT_WIDTH_KEY = 'tinytracks.chatWidth';
+
+function initSplit() {
+  const chat = document.querySelector('.pane-chat');
+  const split = $('split');
+  const saved = Number(localStorage.getItem(CHAT_WIDTH_KEY));
+  if (Number.isFinite(saved) && saved > 0) chat.style.width = `${saved}px`;
+
+  split.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = chat.getBoundingClientRect().width;
+    split.classList.add('dragging');
+    const move = (ev) => {
+      const next = startW - (ev.clientX - startX);
+      const max = Math.max(280, window.innerWidth * 0.6);
+      chat.style.width = `${Math.round(Math.max(280, Math.min(next, max)))}px`;
+    };
+    const up = () => {
+      split.classList.remove('dragging');
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      try {
+        localStorage.setItem(CHAT_WIDTH_KEY, String(Math.round(chat.getBoundingClientRect().width)));
+      } catch {
+        // storage unavailable: the width just resets next launch
+      }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  });
+}
+
+initSplit();

@@ -3,234 +3,297 @@
   <head>
     <meta charset="utf-8" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>TinyTracks</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <div class="window">
-      <header class="titlebar">
-        <span>TinyTracks 1.0</span>
+    <div class="app">
+      <header class="topbar">
+        <div class="brand">TinyTracks</div>
         <span id="status" class="status">Starting backend…</span>
+        <span class="spacer"></span>
+        <button type="button" id="menu-open" class="menu-btn" aria-haspopup="true">Menu</button>
       </header>
 
-      <div class="split">
-      <div class="left">
-      <nav class="tabs" role="tablist">
-        <button class="tab active" role="tab" data-tab="dashboard" aria-selected="true">Dashboard</button>
-        <button class="tab" role="tab" data-tab="models" aria-selected="false">Models</button>
-        <button class="tab" role="tab" data-tab="beam" aria-selected="false">Beam</button>
-        <button class="tab" role="tab" data-tab="kernels" aria-selected="false">Kernels</button>
-        <button class="tab" role="tab" data-tab="requests" aria-selected="false">Requests</button>
-        <button class="tab" role="tab" data-tab="monitor" aria-selected="false">Monitor</button>
-        <button class="tab" role="tab" data-tab="compute" aria-selected="false">Compute</button>
-        <button class="tab" role="tab" data-tab="health" aria-selected="false">Health</button>
-      </nav>
-
-      <main class="pane">
-        <!-- Dashboard: live models, their URLs and curl commands -->
-        <section id="tab-dashboard" class="tab-body active" role="tabpanel">
-          <fieldset class="group">
-            <legend>OpenAI-compatible API</legend>
-            <div class="kv"><span>Base URL</span><code id="api-base">—</code></div>
-            <div class="kv"><span>API key</span><code id="api-key">—</code></div>
-            <div class="kv"><span>Listener</span><span id="api-listener">—</span></div>
-            <div class="row">
-              <button type="button" id="rotate-key">NEW KEY</button>
-              <span class="sub">Rotating the key breaks existing curl commands.</span>
-            </div>
-          </fieldset>
-
-          <h2 class="section">Live models</h2>
-          <div id="live-empty" class="empty">No model is live. Open the Models tab and press PLAY.</div>
-          <div id="live-list"></div>
-        </section>
-
-        <!-- Models: download, load, play, pause, eject -->
-        <section id="tab-models" class="tab-body" role="tabpanel">
-          <table class="grid">
-            <thead>
-              <tr>
-                <th>Model</th>
-                <th>Size</th>
-                <th>Download</th>
-                <th>Serving</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody id="models-body"></tbody>
-          </table>
-          <p id="models-msg" class="msg" role="status"></p>
-          <div id="models-foot" class="foot"></div>
-        </section>
-
-        <!-- Beam: kernel-search benchmarks -->
-        <section id="tab-beam" class="tab-body" role="tabpanel">
-          <fieldset class="group">
-            <legend>New beam search</legend>
-            <form id="beam-form" class="stack">
-              <label>Model
-                <select id="beam-model"></select>
-              </label>
-              <label>Beam widths <span class="sub">(0 = baseline, no kernel search)</span>
-                <input id="beam-widths" value="0, 1, 2, 4" />
-              </label>
-              <label>Tokens to decode per run
-                <input id="beam-tokens" type="number" min="8" max="512" value="64" />
-              </label>
-              <label>Prompt <span class="sub">(optional)</span>
-                <textarea id="beam-prompt" rows="2" placeholder="Write a short poem about the ocean."></textarea>
-              </label>
-              <div class="row">
-                <button type="submit">START</button>
-                <button type="button" id="beam-auto" class="primary">AUTO-OPTIMIZE</button>
-                <span id="beam-msg" class="msg"></span>
-              </div>
-              <p class="sub">AUTO-OPTIMIZE measures widths 0, 1, 2, … and keeps going until you press STOP AUTO
-                (it stops by itself at width 32).</p>
-            </form>
-          </fieldset>
-
-          <h2 class="section">Jobs</h2>
-          <table class="grid">
-            <thead>
-              <tr>
-                <th>Job</th>
-                <th>Model</th>
-                <th>Widths</th>
-                <th>Status</th>
-                <th>Controls</th>
-              </tr>
-            </thead>
-            <tbody id="jobs-body"></tbody>
-          </table>
-
-          <h2 class="section" id="results-title">Results</h2>
-          <table class="grid">
-            <thead>
-              <tr>
-                <th>Beam</th>
-                <th>Search</th>
-                <th>Prefill</th>
-                <th>ms / token</th>
-                <th>tok / s</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody id="results-body"></tbody>
-          </table>
-          <p id="results-empty" class="empty">Select a job to see its results.</p>
-        </section>
-
-        <!-- Kernels: best kernels found by beam search -->
-        <section id="tab-kernels" class="tab-body" role="tabpanel">
-          <div class="row">
-            <label>Model
-              <select id="kernel-model"></select>
-            </label>
+      <!-- Main view: browser on the left, chat on the right. -->
+      <div class="workspace" id="workspace">
+        <section class="pane-browser" aria-label="Browser">
+          <div class="btabs">
+            <div id="btab-list" class="btab-list" role="tablist"></div>
+            <button type="button" id="btab-new" class="icon-btn" title="New tab">+</button>
           </div>
-          <h2 class="section">Best run</h2>
-          <div id="best-run" class="empty">No benchmark results yet.</div>
-          <h2 class="section">Kernels</h2>
-          <table class="grid">
-            <thead>
-              <tr>
-                <th>Beam</th>
-                <th>Kernel</th>
-                <th>Optimizations</th>
-                <th>Job</th>
-              </tr>
-            </thead>
-            <tbody id="kernels-body"></tbody>
-          </table>
-          <p id="kernels-empty" class="empty">No kernels recorded for this model.</p>
-        </section>
-
-        <!-- Requests: every request to the window API and the OpenAI-compatible API -->
-        <section id="tab-requests" class="tab-body" role="tabpanel">
-          <div class="row">
-            <label>Server
-              <select id="req-server">
-                <option value="">All</option>
-                <option value="openai">OpenAI API</option>
-                <option value="window">Window API</option>
-              </select>
-            </label>
-            <label class="inline"><input type="checkbox" id="req-errors" /> errors only</label>
-          </div>
-          <p id="req-summary" class="sub"></p>
-          <table class="grid">
-            <thead>
-              <tr>
-                <th>Time</th>
-                <th>Server</th>
-                <th>Method</th>
-                <th>Path</th>
-                <th>Model</th>
-                <th>Status</th>
-                <th>ms</th>
-                <th>In</th>
-                <th>Out</th>
-              </tr>
-            </thead>
-            <tbody id="req-body"></tbody>
-          </table>
-          <p id="req-empty" class="empty">No requests yet.</p>
-        </section>
-
-        <!-- Monitor: GPU utilization and memory -->
-        <section id="tab-monitor" class="tab-body" role="tabpanel">
-          <p id="gpu-status" class="empty"></p>
-          <div class="gauges">
-            <div class="gauge"><div class="sub">GPU device</div><div class="mono big" id="gpu-device">—</div></div>
-            <div class="gauge"><div class="sub">Renderer</div><div class="mono big" id="gpu-renderer">—</div></div>
-            <div class="gauge"><div class="sub">Tiler</div><div class="mono big" id="gpu-tiler">—</div></div>
-            <div class="gauge wide">
-              <div class="sub">Unified memory in use</div>
-              <div class="mono" id="gpu-memory">—</div>
-              <div class="bar"><div class="fill" id="gpu-memory-bar"></div></div>
-              <div class="sub" id="gpu-alloc">—</div>
-            </div>
-          </div>
-          <h2 class="section">GPU device utilization · last 60 seconds</h2>
-          <div id="gpu-chart" class="chart"></div>
-        </section>
-
-        <section id="tab-compute" class="tab-body" role="tabpanel">
-          <form id="compute-form">
-            <label for="values">Values (comma-separated)</label>
-            <input id="values" value="1, 2, 3, 4" />
-            <button type="submit">Run on tinygrad</button>
+          <form id="b-form" class="burl">
+            <button type="button" id="b-back" class="icon-btn" title="Back" disabled>←</button>
+            <button type="button" id="b-fwd" class="icon-btn" title="Forward" disabled>→</button>
+            <button type="button" id="b-reload" class="icon-btn" title="Reload" disabled>↻</button>
+            <input id="b-url" type="text" spellcheck="false" autocomplete="off" placeholder="Search or enter an address" aria-label="Address" />
+            <button type="submit" class="go">Go</button>
           </form>
-          <pre id="compute-out" class="output"></pre>
+          <p id="b-msg" class="msg" role="status"></p>
+          <div class="bviews">
+            <p id="b-empty" class="bempty">No tabs open. Press + to open one.</p>
+            <div id="b-views" class="bviews-inner"></div>
+          </div>
         </section>
 
-        <section id="tab-health" class="tab-body" role="tabpanel">
-          <pre id="health-out" class="output"></pre>
+        <div class="split" id="split" role="separator" aria-orientation="vertical" aria-label="Resize chat panel"></div>
+
+        <section class="pane-chat" aria-label="Chat">
+          <div class="chat-head">
+            <div class="chat-title">
+              <span>Chat</span>
+              <select id="chat-model-select" class="chat-model-select" aria-label="Chat model"></select>
+            </div>
+            <button type="button" id="chat-clear" class="text-btn" title="Clear the conversation">Clear</button>
+          </div>
+          <div id="chat-log" class="chat-log" role="log" aria-live="polite">
+            <p id="chat-empty" class="chat-empty">Type a message, or hold <kbd>Fn</kbd> to speak. Your words are transcribed into this box.</p>
+          </div>
+          <p id="chat-msg" class="msg" role="status"></p>
+          <div id="chat-attachment" class="attach-chip" hidden>
+            <span>Image: <span id="chat-attachment-name"></span></span>
+            <button type="button" id="chat-attachment-remove" class="text-btn" aria-label="Remove image">×</button>
+          </div>
+          <form id="chat-form" class="composer">
+            <button type="button" id="chat-attach" class="icon-btn" title="Attach an image for the assistant to read">Image</button>
+            <textarea id="chat-input" rows="2" placeholder="Message the live model…  (Enter sends, Shift+Enter adds a line)"></textarea>
+            <button type="submit" id="chat-send" class="primary">Send</button>
+          </form>
         </section>
-      </main>
       </div>
 
-      <!-- Browser: tabs and address bar on top, web page below. Pages run in a sandboxed webview with no access to the backend. -->
-      <section class="browser" aria-label="Browser">
-        <div class="btabs" role="tablist">
-          <div id="btab-list" class="btab-list"></div>
-          <button type="button" id="btab-new" class="btab-new" title="New tab">+</button>
-        </div>
-        <form id="b-form" class="burl">
-          <button type="button" id="b-back" title="Back" disabled>◀</button>
-          <button type="button" id="b-fwd" title="Forward" disabled>▶</button>
-          <button type="button" id="b-reload" title="Reload" disabled>↻</button>
-          <input id="b-url" type="text" spellcheck="false" autocomplete="off" placeholder="Address or search" aria-label="Address" />
-          <button type="submit">GO</button>
-        </form>
-        <p id="b-msg" class="msg" role="status"></p>
-        <div class="bviews">
-          <p id="b-empty" class="bempty">No tabs open. Press + to open one.</p>
-          <div id="b-views" class="bviews-inner"></div>
+      <!-- Menu page: every backend panel. Opens over the main view and has its own Back button. -->
+      <section id="settings" class="settings" hidden aria-label="Menu">
+        <header class="settings-head">
+          <button type="button" id="menu-close" class="text-btn">← Back</button>
+          <h1>Menu</h1>
+        </header>
+        <div class="settings-body">
+          <nav class="settings-nav" role="tablist" aria-label="Menu sections">
+            <p class="nav-group">Serving</p>
+            <button class="tab active" role="tab" data-tab="models" aria-selected="true">Models</button>
+            <button class="tab" role="tab" data-tab="dashboard" aria-selected="false">API</button>
+            <button class="tab" role="tab" data-tab="requests" aria-selected="false">Requests</button>
+            <p class="nav-group">Tinygrad</p>
+            <button class="tab" role="tab" data-tab="beam" aria-selected="false">Beam search</button>
+            <button class="tab" role="tab" data-tab="kernels" aria-selected="false">Kernels</button>
+            <button class="tab" role="tab" data-tab="monitor" aria-selected="false">GPU monitor</button>
+            <button class="tab" role="tab" data-tab="compute" aria-selected="false">Compute check</button>
+            <button class="tab" role="tab" data-tab="health" aria-selected="false">Health</button>
+            <p class="nav-group">Voice</p>
+            <button class="tab" role="tab" data-tab="voice" aria-selected="false">Push to talk</button>
+          </nav>
+
+          <main class="settings-pane">
+            <!-- Models: download, load, play, pause, eject -->
+            <section id="tab-models" class="tab-body active" role="tabpanel">
+              <h2 class="section">Models</h2>
+              <table class="grid">
+                <thead>
+                  <tr>
+                    <th>Model</th>
+                    <th>Size</th>
+                    <th>Download</th>
+                    <th>Serving</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="models-body"></tbody>
+              </table>
+              <p id="models-msg" class="msg" role="status"></p>
+              <div id="models-foot" class="foot"></div>
+            </section>
+
+            <!-- API: base URL and key for live models -->
+            <section id="tab-dashboard" class="tab-body" role="tabpanel">
+              <h2 class="section">OpenAI-compatible API</h2>
+              <fieldset class="group">
+                <div class="kv"><span>Base URL</span><code id="api-base">—</code></div>
+                <div class="kv"><span>API key</span><code id="api-key">—</code></div>
+                <div class="kv"><span>Listener</span><span id="api-listener">—</span></div>
+                <div class="row">
+                  <button type="button" id="rotate-key">New key</button>
+                  <span class="sub">Rotating the key breaks existing curl commands.</span>
+                </div>
+              </fieldset>
+
+              <h2 class="section">Live models</h2>
+              <div id="live-empty" class="empty">No model is live. Open Models and press PLAY.</div>
+              <div id="live-list"></div>
+            </section>
+
+            <!-- Requests: every request to the window API and the OpenAI-compatible API -->
+            <section id="tab-requests" class="tab-body" role="tabpanel">
+              <h2 class="section">Requests</h2>
+              <div class="row">
+                <label>Server
+                  <select id="req-server">
+                    <option value="">All</option>
+                    <option value="openai">OpenAI API</option>
+                    <option value="window">Window API</option>
+                  </select>
+                </label>
+                <label class="inline"><input type="checkbox" id="req-errors" /> Errors only</label>
+              </div>
+              <p id="req-summary" class="sub"></p>
+              <table class="grid">
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Server</th>
+                    <th>Method</th>
+                    <th>Path</th>
+                    <th>Model</th>
+                    <th>Status</th>
+                    <th>ms</th>
+                    <th>In</th>
+                    <th>Out</th>
+                  </tr>
+                </thead>
+                <tbody id="req-body"></tbody>
+              </table>
+              <p id="req-empty" class="empty">No requests yet.</p>
+            </section>
+
+            <!-- Tinygrad: beam search benchmarks -->
+            <section id="tab-beam" class="tab-body" role="tabpanel">
+              <h2 class="section">New beam search</h2>
+              <fieldset class="group">
+                <form id="beam-form" class="stack">
+                  <label>Model
+                    <select id="beam-model"></select>
+                  </label>
+                  <label>Beam widths <span class="sub">(0 = baseline, no kernel search)</span>
+                    <input id="beam-widths" value="0, 1, 2, 4" />
+                  </label>
+                  <label>Tokens to decode per run
+                    <input id="beam-tokens" type="number" min="8" max="512" value="64" />
+                  </label>
+                  <label>Prompt <span class="sub">(optional)</span>
+                    <textarea id="beam-prompt" rows="2" placeholder="Write a short poem about the ocean."></textarea>
+                  </label>
+                  <div class="row">
+                    <button type="submit">Start</button>
+                    <button type="button" id="beam-auto" class="primary">Auto-optimize</button>
+                    <span id="beam-msg" class="msg"></span>
+                  </div>
+                  <p class="sub">Auto-optimize measures widths 0, 1, 2, … and keeps going until you press Stop auto
+                    (it stops by itself at width 32).</p>
+                </form>
+              </fieldset>
+
+              <h2 class="section">Jobs</h2>
+              <table class="grid">
+                <thead>
+                  <tr>
+                    <th>Job</th>
+                    <th>Model</th>
+                    <th>Widths</th>
+                    <th>Status</th>
+                    <th>Controls</th>
+                  </tr>
+                </thead>
+                <tbody id="jobs-body"></tbody>
+              </table>
+
+              <h2 class="section" id="results-title">Results</h2>
+              <table class="grid">
+                <thead>
+                  <tr>
+                    <th>Beam</th>
+                    <th>Search</th>
+                    <th>Prefill</th>
+                    <th>ms / token</th>
+                    <th>tok / s</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="results-body"></tbody>
+              </table>
+              <p id="results-empty" class="empty">Select a job to see its results.</p>
+            </section>
+
+            <!-- Tinygrad: best kernels found by beam search -->
+            <section id="tab-kernels" class="tab-body" role="tabpanel">
+              <h2 class="section">Kernels</h2>
+              <div class="row">
+                <label>Model
+                  <select id="kernel-model"></select>
+                </label>
+              </div>
+              <h2 class="section">Best run</h2>
+              <div id="best-run" class="empty">No benchmark results yet.</div>
+              <h2 class="section">Kernels</h2>
+              <table class="grid">
+                <thead>
+                  <tr>
+                    <th>Beam</th>
+                    <th>Kernel</th>
+                    <th>Optimizations</th>
+                    <th>Job</th>
+                  </tr>
+                </thead>
+                <tbody id="kernels-body"></tbody>
+              </table>
+              <p id="kernels-empty" class="empty">No kernels recorded for this model.</p>
+            </section>
+
+            <!-- Tinygrad: GPU utilization and memory -->
+            <section id="tab-monitor" class="tab-body" role="tabpanel">
+              <h2 class="section">GPU monitor</h2>
+              <p id="gpu-status" class="empty"></p>
+              <div class="gauges">
+                <div class="gauge"><div class="sub">GPU device</div><div class="mono big" id="gpu-device">—</div></div>
+                <div class="gauge"><div class="sub">Renderer</div><div class="mono big" id="gpu-renderer">—</div></div>
+                <div class="gauge"><div class="sub">Tiler</div><div class="mono big" id="gpu-tiler">—</div></div>
+                <div class="gauge wide">
+                  <div class="sub">Unified memory in use</div>
+                  <div class="mono" id="gpu-memory">—</div>
+                  <div class="bar"><div class="fill" id="gpu-memory-bar"></div></div>
+                  <div class="sub" id="gpu-alloc">—</div>
+                </div>
+              </div>
+              <h2 class="section">GPU device utilization · last 60 seconds</h2>
+              <div id="gpu-chart" class="chart"></div>
+            </section>
+
+            <!-- Tinygrad: run a small computation to check that tinygrad works -->
+            <section id="tab-compute" class="tab-body" role="tabpanel">
+              <h2 class="section">Compute check</h2>
+              <form id="compute-form" class="stack">
+                <label for="values">Values (comma-separated)</label>
+                <input id="values" value="1, 2, 3, 4" />
+                <div><button type="submit">Run on tinygrad</button></div>
+              </form>
+              <pre id="compute-out" class="output"></pre>
+            </section>
+
+            <!-- Tinygrad: backend health -->
+            <section id="tab-health" class="tab-body" role="tabpanel">
+              <h2 class="section">Health</h2>
+              <pre id="health-out" class="output"></pre>
+            </section>
+
+            <!-- Voice: push to talk -->
+            <section id="tab-voice" class="tab-body" role="tabpanel">
+              <h2 class="section">Push to talk</h2>
+              <fieldset class="group">
+                <div class="kv"><span>Hotkey</span><span>Hold <kbd>Fn</kbd> to record, release to transcribe</span></div>
+                <div class="kv"><span>Fn key</span><span id="voice-helper">—</span></div>
+                <div class="kv"><span>Transcription</span><span id="voice-stt">—</span></div>
+                <div class="kv"><span>Chat model</span><span id="voice-chat">—</span></div>
+                <div class="kv"><span>Last heard</span><span id="voice-last" class="sub">Nothing yet.</span></div>
+              </fieldset>
+              <p class="sub">A Whisper model must be live (Models › PLAY). Recording needs microphone access.
+                On macOS, set <em>Press 🌐 key to</em> to <em>Do Nothing</em> in System Settings › Keyboard,
+                so the Globe key does not open the emoji picker.</p>
+            </section>
+          </main>
         </div>
       </section>
-      </div>
     </div>
     <script src="app.js"></script>
+    <script src="chat.js"></script>
   </body>
 </html>

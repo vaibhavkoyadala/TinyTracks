@@ -72,6 +72,11 @@ jobs:
       - name: Install Node dependencies
         run: npm ci
 
+      # The macOS build bundles the Fn-key helper from build/bin, which is generated (not in git).
+      - name: Build Fn-key helper
+        if: runner.os == 'macOS'
+        run: node build/compile-fn-helper.js
+
       - name: Build installer
         env:
           # Builds are unsigned: no Apple/Windows code-signing certificates are configured.
