@@ -157,8 +157,14 @@ class WhisperForConditionalGeneration:
 
 
 def load_whisper(model_dir: Path) -> tuple[WhisperForConditionalGeneration, WhisperConfig]:
+    """Load from model.safetensors, or from model.ggml (whisper.cpp GGML, e.g. q8_0) when that is what was downloaded."""
     cfg = WhisperConfig.from_json(model_dir / "config.json")
-    weights = {k: v.to(Device.DEFAULT).realize() for k, v in safe_load(str(model_dir / "model.safetensors")).items()}
+    if (model_dir / "model.ggml").exists():
+        from ggml import hf_weights
+        raw = {k: Tensor(v) for k, v in hf_weights(model_dir / "model.ggml").items()}
+    else:
+        raw = safe_load(str(model_dir / "model.safetensors"))
+    weights = {k: v.to(Device.DEFAULT).realize() for k, v in raw.items()}
     model = WhisperForConditionalGeneration(cfg)
     nn.state.load_state_dict(model, weights, verbose=False, consume=True, realize=False, strict=True)
     return model, cfg

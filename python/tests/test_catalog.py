@@ -26,7 +26,8 @@ class CatalogTest(unittest.TestCase):
         for model in CATALOG:
             for f in model["files"]:
                 with self.subTest(model=model["id"], file=f["filename"]):
-                    self.assertIn(model["revision"], f["source_url"])
+                    # A file may come from another repo (its own "revision"); otherwise the model's applies.
+                    self.assertIn(f.get("revision", model["revision"]), f["source_url"])
                     self.assertRegex(f["sha256"], SHA256)
                     self.assertGreater(f["size_bytes"], 0)
 

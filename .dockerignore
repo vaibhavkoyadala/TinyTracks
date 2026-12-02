@@ -1,0 +1,16 @@
+**/__pycache__
+**/*.pyc
+python/venv
+python/bin
+python/lib
+python/include
+python/share
+python/data
+python/tests
+node_modules
+dist
+build
+electron
+renderer
+tools
+.git
