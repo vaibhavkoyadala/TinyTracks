@@ -127,7 +127,7 @@ function buildModelRow(model) {
     type: 'button', text: 'DELETE', on: { click: () => onDeleteFiles(model.id, model.name) },
   });
   const transport = [
-    el('button', { type: 'button', text: 'LOAD', on: { click: () => call('POST', `/api/models/${model.id}/load`, 'Loading…') } }),
+    // PLAY loads the model first when it is not in memory, so one button covers both.
     el('button', { type: 'button', text: 'PLAY', on: { click: () => call('POST', `/api/models/${model.id}/play`, 'Starting…') } }),
     el('button', { type: 'button', text: 'PAUSE', on: { click: () => call('POST', `/api/models/${model.id}/pause`, 'Pausing…') } }),
     el('button', { type: 'button', text: 'EJECT', on: { click: () => onEject(model.id, model.name) } }),
@@ -229,9 +229,8 @@ function updateModelRow(row, m) {
   setText(row.servingEl, SERVING_LABEL[m.state] || m.state.toUpperCase());
   setClass(row.servingEl, `mono st serving-${m.state}`);
   setText(row.reasonEl, m.servable ? "" : `Not servable yet (${m.architecture})`);
-  const [loadBtn, playBtn, pauseBtn, ejectBtn] = row.transport;
+  const [playBtn, pauseBtn, ejectBtn] = row.transport;
   const canServe = m.status === "ready" && m.servable;
-  setDisabled(loadBtn, !canServe || m.state !== "downloaded");
   setDisabled(playBtn, !canServe || m.state === "live");
   setDisabled(pauseBtn, m.state !== "live");
   setDisabled(ejectBtn, m.state === "downloaded");

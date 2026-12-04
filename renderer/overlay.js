@@ -5,6 +5,7 @@
 // frontmost app (paste).
 
 const SAMPLE_RATE = 16000;
+const LIVE_RATE = 24000; // the realtime socket takes 16-bit PCM at 24 kHz
 const MAX_RECORD_SECONDS = 120; // keeps the WAV well under the server's 25 MB limit
 const MIN_RECORD_SECONDS = 0.3; // shorter presses are ignored (accidental taps)
 const BARS = 9;
@@ -78,7 +79,21 @@ const rec = {
   proc: null,
   chunks: [],
   length: 0,
+  live: null,        // promise: true once the realtime session is open, false if it could not start
+  liveReady: false,
+  early: [],         // PCM sent before the session opened; flushed when it does
+  partial: '',       // words recognized so far, shown while recording
 };
+
+// 16-bit little-endian PCM from float samples.
+function toPcm16(samples) {
+  const out = new Int16Array(samples.length);
+  for (let i = 0; i < samples.length; i++) {
+    const v = Math.max(-1, Math.min(1, samples[i]));
+    out[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+  }
+  return new Uint8Array(out.buffer);
+}
 
 async function startRecording() {
   if (rec.state !== 'idle') return;
@@ -88,8 +103,24 @@ async function startRecording() {
   rec.pendingStop = false;
   rec.chunks = [];
   rec.length = 0;
+  rec.liveReady = false;
+  rec.early = [];
+  rec.partial = '';
   setState('listening', 'Listening…');
   startMeter();
+  // Open the realtime session now; the microphone takes a moment to start too.
+  rec.live = window.assistant.streamStart().then(
+    () => {
+      rec.liveReady = true;
+      for (const pcm of rec.early) window.assistant.streamAudio(pcm);
+      rec.early = [];
+      return true;
+    },
+    (err) => {
+      log('warn', 'voice', `live transcription unavailable, transcribing on release: ${err.message}`);
+      return false;
+    },
+  );
 
   let stream;
   try {
@@ -98,6 +129,7 @@ async function startRecording() {
     });
   } catch (err) {
     log('error', 'voice', `microphone unavailable: ${err.name} ${err.message}`);
+    window.assistant.streamCancel();
     rec.state = 'idle';
     stopMeter();
     finish('Microphone unavailable. Check Privacy › Microphone.', 4000, 'error');
@@ -106,6 +138,7 @@ async function startRecording() {
   if (rec.pendingStop) {
     log('info', 'voice', 'released before the microphone started: discarded');
     stream.getTracks().forEach((t) => t.stop());
+    window.assistant.streamCancel();
     rec.state = 'idle';
     stopMeter();
     window.assistant.hideOverlay();
@@ -113,7 +146,7 @@ async function startRecording() {
     return;
   }
 
-  const ctx = new AudioContext({ sampleRate: SAMPLE_RATE });
+  const ctx = new AudioContext({ sampleRate: LIVE_RATE });
   log('info', 'voice', `microphone ready, context rate=${ctx.sampleRate} track=${stream.getAudioTracks()[0]?.label || '?'}`);
   const source = ctx.createMediaStreamSource(stream);
   // ScriptProcessor is deprecated but works in Electron's Chromium; an AudioWorklet would need a second file.
@@ -124,6 +157,9 @@ async function startRecording() {
     const data = e.inputBuffer.getChannelData(0);
     rec.chunks.push(new Float32Array(data));
     rec.length += data.length;
+    const pcm = toPcm16(data);
+    if (rec.liveReady) window.assistant.streamAudio(pcm);
+    else rec.early.push(pcm);
     let sum = 0;
     for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
     level = Math.sqrt(sum / data.length);
@@ -156,6 +192,7 @@ async function stopRecording() {
   log('info', 'voice', `record stop seconds=${(length / rate).toFixed(2)} samples=${length} rate=${rate}`);
   if (length < rate * MIN_RECORD_SECONDS) {
     log('info', 'voice', 'too short: ignored');
+    window.assistant.streamCancel();
     rec.state = 'idle';
     window.assistant.hideOverlay();
     setState('idle', '');
@@ -164,8 +201,19 @@ async function stopRecording() {
 
   setState('transcribing', 'Transcribing…');
   try {
-    const pcm = resample(concat(chunks, length), rate, SAMPLE_RATE);
-    const text = await window.assistant.transcribe(encodeWav(pcm, SAMPLE_RATE));
+    // The words came in while Fn was held. If the live session failed, transcribe the whole recording instead.
+    let text = null;
+    if (await rec.live) {
+      try {
+        text = await window.assistant.streamFinish();
+      } catch (err) {
+        log('warn', 'voice', `live transcript failed, transcribing the recording: ${err.message}`);
+      }
+    }
+    if (text === null) {
+      const pcm = resample(concat(chunks, length), rate, SAMPLE_RATE);
+      text = await window.assistant.transcribe(encodeWav(pcm, SAMPLE_RATE));
+    }
     log('info', 'voice', `transcribed chars=${text.length}`);
     rec.state = 'idle';
     if (!text) {
@@ -234,6 +282,13 @@ function encodeWav(samples, rate) {
   }
   return buffer;
 }
+
+// Words recognized while Fn is held: show them in the pill.
+window.assistant.onStreamDelta((text) => {
+  if (rec.state !== 'recording') return;
+  rec.partial += text;
+  setState('listening', rec.partial.trim() || 'Listening…');
+});
 
 // The Fn key, from the main process.
 window.assistant.onFnKey((event) => {

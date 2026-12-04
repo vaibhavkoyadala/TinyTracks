@@ -225,6 +225,15 @@ function registerIpc() {
   });
   ipcMain.handle('chat:pick-image', () => pickImage());
   // The renderer sends the recorded WAV as an ArrayBuffer (structured clone).
+  // Realtime transcription while Fn is held. Partial words go back to the sender (the overlay).
+  ipcMain.handle('assistant:stream-start', (event) =>
+    assistant.startStream((text) => {
+      if (!event.sender.isDestroyed()) event.sender.send('dictation:partial', text);
+    }),
+  );
+  ipcMain.on('assistant:stream-audio', (_event, pcm) => assistant.streamAudio(Buffer.from(pcm)));
+  ipcMain.handle('assistant:stream-finish', () => assistant.finishStream());
+  ipcMain.handle('assistant:stream-cancel', () => assistant.cancelStream());
   ipcMain.handle('assistant:transcribe', (_event, wav) => {
     if (!(wav instanceof ArrayBuffer) || wav.byteLength === 0) throw new Error('No audio was recorded.');
     return assistant.transcribe(wav);

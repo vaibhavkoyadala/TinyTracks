@@ -32,6 +32,17 @@ contextBridge.exposeInMainWorld('assistant', {
   chat: (messages, attachment = null, modelId = null) => ipcRenderer.invoke('assistant:chat', { messages, attachment, modelId }),
   pickImage: () => ipcRenderer.invoke('chat:pick-image'),
   transcribe: (wav) => ipcRenderer.invoke('assistant:transcribe', wav),
+  // Realtime transcription while Fn is held: open, send 16-bit PCM at 24 kHz, then finish for the text.
+  streamStart: () => ipcRenderer.invoke('assistant:stream-start'),
+  streamAudio: (pcm) => ipcRenderer.send('assistant:stream-audio', pcm),
+  streamFinish: () => ipcRenderer.invoke('assistant:stream-finish'),
+  streamCancel: () => ipcRenderer.invoke('assistant:stream-cancel'),
+  // Calls onText(words) as they are recognized. Returns the unsubscribe function.
+  onStreamDelta: (onText) => {
+    const listener = (_event, text) => onText(text);
+    ipcRenderer.on('dictation:partial', listener);
+    return () => ipcRenderer.removeListener('dictation:partial', listener);
+  },
   // Pasted or chat-bound transcript: deliver(text) sends it where the user is working.
   deliver: (text) => ipcRenderer.invoke('dictation:deliver', { text }),
   hideOverlay: () => ipcRenderer.invoke('overlay:hide'),

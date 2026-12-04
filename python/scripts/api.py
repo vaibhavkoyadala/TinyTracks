@@ -17,6 +17,7 @@ from benchmarks import BenchmarkManager
 from catalog import CATALOG_BY_ID
 from downloads import Busy, DownloadManager, NoSpace, UnknownModel
 from gpu_worker import GpuWorker
+import upstream
 import gpu_stats
 from request_log import RequestLogMiddleware
 from serving import AUDIO_ARCHITECTURES, NotServable, Serving
@@ -165,6 +166,21 @@ def pause_model(model_id: str) -> dict:
 
 
 # ----- serving / dashboard ----------------------------------------------------
+
+@app.get("/api/external-models", dependencies=[Depends(require_token)])
+def external_models() -> dict:
+    """Chat models from the external upstreams that are configured (Photon Tap, OpenAI), for the chat picker."""
+    models: list[dict] = []
+    errors: dict[str, str] = {}
+    upstreams = upstream.configs_from_env()
+    configured = [cfg.label for cfg in upstreams]
+    for cfg in upstreams:
+        try:
+            models += upstream.list_models(cfg)
+        except upstream.UpstreamError as exc:
+            errors[cfg.label] = exc.message
+    return {"configured": configured, "models": models, "errors": errors}
+
 
 @app.get("/api/serving", dependencies=[Depends(require_token)])
 def serving_dashboard() -> dict:

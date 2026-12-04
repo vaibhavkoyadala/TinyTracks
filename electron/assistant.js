@@ -9,6 +9,7 @@
 
 const { systemPreferences } = require('electron');
 const { spawn } = require('node:child_process');
+const { TranscriptionStream } = require('./transcription_stream');
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -16,19 +17,38 @@ const path = require('node:path');
 const TRANSCRIBE_TIMEOUT_MS = 120_000;
 
 // callBackend(method, path, body) reaches the Python server's internal /api routes with the token.
+// Model id prefixes for external upstreams (Photon Tap, OpenAI), as the local API lists them.
+const EXTERNAL_PREFIXES = ['photon-tap/', 'openai/'];
+const isExternal = (id) => EXTERNAL_PREFIXES.some((p) => id.startsWith(p));
+
 function createAssistant({ callBackend, log }) {
   // The live model of the given kind. With modelId, that exact model (it must be live).
+  // External models are not in the local catalog. The local API forwards them, so they need no live check.
   async function liveModel(kind, modelId) {
     const serving = await callBackend('GET', '/api/serving');
+    if (modelId && kind === 'chat' && isExternal(modelId)) return { serving, model: { id: modelId, name: modelId } };
     const live = serving.models.filter((m) => m.live && m.kind === kind);
     const model = modelId ? live.find((m) => m.id === modelId) : live[0];
     if (modelId && !model) throw new Error('The selected model is no longer live. Pick another one above the chat.');
     return { serving, model };
   }
 
+  // Chat models from the external upstreams that are configured (Photon Tap, OpenAI). Errors give none.
+  async function externalChats() {
+    try {
+      const data = await callBackend('GET', '/api/external-models');
+      for (const [label, message] of Object.entries(data.errors || {})) log.warn('assistant', `${label} models unavailable: ${message}`);
+      return (data.models || []).map((m) => ({ id: m.id, name: m.name }));
+    } catch (err) {
+      log.warn('assistant', `external models unavailable: ${err.message}`);
+      return [];
+    }
+  }
+
   async function status() {
     const serving = await callBackend('GET', '/api/serving');
-    const chats = serving.models.filter((m) => m.live && m.kind === 'chat').map((m) => ({ id: m.id, name: m.name }));
+    const local = serving.models.filter((m) => m.live && m.kind === 'chat').map((m) => ({ id: m.id, name: m.name }));
+    const chats = [...local, ...(await externalChats())];
     const stt = serving.models.find((m) => m.live && m.kind === 'transcription');
     return { chats, chat: chats[0] || null, transcription: stt ? { id: stt.id, name: stt.name } : null };
   }
@@ -94,7 +114,49 @@ function createAssistant({ callBackend, log }) {
     return text;
   }
 
-  return { status, chat, transcribe, visionRead };
+  // ----- realtime transcription (push to talk) -----
+  // One session at a time. onDelta(text) gets the words as they are recognized.
+  let stream = null;
+
+  async function startStream(onDelta) {
+    cancelStream();
+    const { serving, model } = await liveModel('transcription');
+    if (!model) throw new Error('No Whisper model is live. Open Menu › Models and press PLAY on a Whisper model.');
+    const url = new URL(`${serving.base_url}/realtime`);
+    url.protocol = 'ws:';
+    // English: naming the language skips Whisper's per-decode language detection, which is most of the latency.
+    const session = new TranscriptionStream({ url: url.toString(), key: serving.api_key, model: model.id, language: 'en', onDelta, log });
+    stream = session;
+    try {
+      await session.start();
+    } catch (err) {
+      if (stream === session) stream = null;
+      throw err;
+    }
+    log.info('assistant', `stream started model=${model.id}`);
+  }
+
+  // pcm: 16-bit little-endian mono samples at 24 kHz.
+  function streamAudio(pcm) {
+    if (stream) stream.append(pcm);
+  }
+
+  // Commits the audio and resolves with the final transcript.
+  async function finishStream() {
+    const session = stream;
+    stream = null;
+    if (!session) throw new Error('No transcription session is open.');
+    const text = await session.finish();
+    log.info('assistant', `stream finished chars=${text.length}`);
+    return text;
+  }
+
+  function cancelStream() {
+    if (stream) stream.close();
+    stream = null;
+  }
+
+  return { status, chat, transcribe, visionRead, startStream, streamAudio, finishStream, cancelStream };
 }
 
 // POST JSON with Node's http module. Unlike fetch(), it sets no timeout, so a long reply can finish.

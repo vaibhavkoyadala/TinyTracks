@@ -17,7 +17,7 @@ import time
 import uuid
 
 import uvicorn
-from fastapi import FastAPI, File, Form, Request, UploadFile
+from fastapi import FastAPI, File, Form, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 
 from audio import AudioError, read_wav
@@ -25,8 +25,10 @@ from vl_runtime import ImageNotSupported
 from vl_image import ImageError
 from request_log import RequestLogMiddleware
 from catalog import CATALOG_BY_ID
+import upstream
 from llm_runtime import ContextTooLong
-from serving import NotLive, Serving, WrongModelKind
+from serving import AUDIO_ARCHITECTURES, NotLive, Serving, WrongModelKind
+from realtime import RealtimeSession
 from whisper_runtime import UnsupportedLanguage
 
 MAX_AUDIO_BYTES = 25 * 1024 * 1024  # OpenAI's documented upload limit
@@ -42,8 +44,23 @@ def _error_body(err: OpenAIError) -> dict:
     return {"error": {"message": err.message, "type": err.error_type, "param": err.param, "code": err.code}}
 
 
+async def _upstream_chat(body: dict, model_id: str, cfg: upstream.Config):
+    """A chat request for an external model, forwarded to its upstream with the key from the environment."""
+    try:
+        if body.get("stream"):
+            lines = await asyncio.to_thread(upstream.chat_stream, cfg, body)
+            return StreamingResponse(lines, media_type="text/event-stream")
+        result = await asyncio.to_thread(upstream.chat, cfg, body)
+    except upstream.UpstreamError as exc:
+        kind = "server_error" if exc.status >= 500 else "invalid_request_error"
+        raise OpenAIError(exc.status, exc.message, kind, "upstream_error")
+    result["model"] = model_id
+    return JSONResponse(result)
+
+
 def build_app(serving: Serving) -> FastAPI:
     app = FastAPI(title="TinyTracks OpenAI-compatible API", version="1.0")
+    upstreams = upstream.configs_from_env()
     app.add_middleware(RequestLogMiddleware, server="openai", store=serving.store)
 
     @app.exception_handler(OpenAIError)
@@ -60,13 +77,16 @@ def build_app(serving: Serving) -> FastAPI:
     def list_models(request: Request) -> dict:
         check_auth(request)
         now = int(time.time())
-        return {
-            "object": "list",
-            "data": [
-                {"id": mid, "object": "model", "created": now, "owned_by": "tinytracks"}
-                for mid in serving.live_ids()
-            ],
-        }
+        data = [
+            {"id": mid, "object": "model", "created": now, "owned_by": "tinytracks"}
+            for mid in serving.live_ids()
+        ]
+        for cfg in upstreams:
+            try:
+                data += upstream.list_models(cfg)
+            except upstream.UpstreamError as exc:
+                print(f"[upstream] could not list {cfg.label} models: {exc.message}", flush=True)
+        return {"object": "list", "data": data}
 
     @app.post("/v1/chat/completions")
     async def chat_completions(request: Request):
@@ -79,6 +99,9 @@ def build_app(serving: Serving) -> FastAPI:
             raise OpenAIError(400, "You must provide a model parameter.", "invalid_request_error", "missing_model", "model")
         if not isinstance(messages, list) or not messages:
             raise OpenAIError(400, "messages must be a non-empty array.", "invalid_request_error", "invalid_messages", "messages")
+        cfg = upstream.config_for_model(upstreams, model_id)
+        if cfg is not None:
+            return await _upstream_chat(body, model_id, cfg)
         if model_id not in CATALOG_BY_ID:
             raise OpenAIError(404, f"The model '{model_id}' does not exist.", "invalid_request_error", "model_not_found", "model")
 
@@ -197,6 +220,57 @@ def build_app(serving: Serving) -> FastAPI:
         if response_format == "verbose_json":
             body = {"task": "transcribe", "language": out["language"], "duration": out["duration"], "text": out["text"]}
         return body
+
+    @app.websocket("/v1/realtime")
+    async def realtime(websocket: WebSocket):
+        """Realtime transcription (see realtime.py). Connect with ?intent=transcription and the usual key."""
+        header = websocket.headers.get("authorization", "")
+        token = header[7:] if header.lower().startswith("bearer ") else websocket.headers.get("x-api-key", "")
+        if not token or not secrets.compare_digest(token, serving.api_key()):
+            await websocket.close(code=1008, reason="Incorrect API key provided.")
+            return
+        live = [mid for mid in serving.live_ids() if CATALOG_BY_ID[mid]["architecture"] in AUDIO_ARCHITECTURES]
+        if not live:
+            await websocket.close(code=1011, reason="No Whisper model is live.")
+            return
+        await websocket.accept()
+        session = RealtimeSession(lambda model, samples, lang: serving.transcribe(model, samples, lang)["text"], live)
+        # A reader keeps taking messages while a decode runs. The worker then handles everything queued
+        # at once, so audio that arrives during a slow decode is merged rather than decoded one pocket at a time.
+        inbox: asyncio.Queue = asyncio.Queue()
+
+        async def reader() -> None:
+            try:
+                while True:
+                    inbox.put_nowait(await websocket.receive_text())
+            except Exception:  # disconnect or a non-text frame: end the session
+                inbox.put_nowait(None)
+
+        reading = asyncio.create_task(reader())
+        try:
+            await websocket.send_json(session.created())
+            while True:
+                batch = [await inbox.get()]
+                while not inbox.empty():
+                    batch.append(inbox.get_nowait())
+                done = batch[-1] is None
+                if done:
+                    batch.pop()
+                if batch:
+                    try:
+                        # Decoding runs on the GPU worker, so keep it off the event loop.
+                        events = await asyncio.to_thread(session.handle_batch, batch)
+                    except Exception as exc:  # the model was paused, or decoding failed: report it, keep the socket
+                        events = [{"type": "error", "error": {"type": "server_error", "code": "transcription_failed",
+                                                              "message": str(exc)}}]
+                    for ev in events:
+                        await websocket.send_json(ev)
+                if done:
+                    return
+        except WebSocketDisconnect:
+            return
+        finally:
+            reading.cancel()
 
     return app
 
