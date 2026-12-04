@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
 const { startBrowserControl } = require('./browser_control');
+const browserTabs = require('./browser_tabs');
+const terminal = require('./terminal');
 const { createAssistant, watchFnKey, requestMicrophone } = require('./assistant');
 const { createAgent } = require('./agent');
 const { createLogger } = require('./logger');
@@ -197,6 +199,11 @@ function registerIpc() {
   });
   ipcMain.handle('overlay:hide', () => hideOverlay());
 
+  // Browser pane tabs: the renderer sends commands, and tab state comes back on 'browser:event'.
+  ipcMain.on('browser:command', (event, message) => browserTabs.handleCommand(event, message));
+  // Terminal tabs: keystrokes and sizes in, output on 'terminal:event'.
+  ipcMain.on('terminal:command', (event, message) => terminal.handleCommand(event, message));
+
   ipcMain.handle('assistant:status', async () => {
     try {
       return await assistant.status();
@@ -330,19 +337,6 @@ function watchProcesses(win) {
     log.error('process', `${details.type} process gone: reason=${details.reason} exitCode=${details.exitCode} name=${details.name || ''}`));
 }
 
-// Browser pane: each tab is a <webview>. Force the same sandbox on every guest page, drop the
-// preload (so web pages never reach window.backend), and allow only http(s) and about:blank.
-app.on('web-contents-created', (_event, contents) => {
-  contents.on('will-attach-webview', (event, webPreferences, params) => {
-    delete webPreferences.preload;
-    webPreferences.nodeIntegration = false;
-    webPreferences.contextIsolation = true;
-    webPreferences.sandbox = true;
-    const src = params.src || '';
-    if (src !== 'about:blank' && !/^https?:\/\//i.test(src)) event.preventDefault();
-  });
-});
-
 function createWindow() {
   const win = (mainWindow = new BrowserWindow({
     width: 1440,
@@ -356,9 +350,10 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      webviewTag: true,
     },
   }));
+  browserTabs.init(win);
+  terminal.init(win);
   // Show the window once it has content. A fallback timer shows it anyway, so a stalled page
   // cannot leave the app running with no visible window.
   let shown = false;
@@ -403,6 +398,7 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   quitting = true;
   if (browserControl) browserControl.stop();
+  terminal.killAll();
   if (fnKey) fnKey.stop();
   if (pyProc) pyProc.kill();
 });

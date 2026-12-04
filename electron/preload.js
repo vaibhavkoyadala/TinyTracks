@@ -2,6 +2,26 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 // The only surface the web page gets: the internal API, status, the chat and speech calls, and the Fn key.
 // Nothing here exposes the API token or the model server's key.
+// The browser pane's tabs are native views owned by the main process (electron/browser_tabs.js).
+contextBridge.exposeInMainWorld('browser', {
+  command: (message) => ipcRenderer.send('browser:command', message),
+  onEvent: (onEvent) => {
+    const listener = (_event, data) => onEvent(data);
+    ipcRenderer.on('browser:event', listener);
+    return () => ipcRenderer.removeListener('browser:event', listener);
+  },
+});
+
+// Terminal tabs: one shell per tab, run by electron/terminal.js.
+contextBridge.exposeInMainWorld('terminal', {
+  command: (message) => ipcRenderer.send('terminal:command', message),
+  onEvent: (onEvent) => {
+    const listener = (_event, data) => onEvent(data);
+    ipcRenderer.on('terminal:event', listener);
+    return () => ipcRenderer.removeListener('terminal:event', listener);
+  },
+});
+
 contextBridge.exposeInMainWorld('backend', {
   status: () => ipcRenderer.invoke('backend:status'),
   request: (method, path, body) => ipcRenderer.invoke('backend:request', { method, path, body }),

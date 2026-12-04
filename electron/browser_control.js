@@ -6,7 +6,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
-const { webContents } = require('electron');
+const { allContents } = require('./browser_tabs');
 
 const MAX_BODY = 1_000_000;
 const MAX_TEXT = 200_000;
@@ -20,9 +20,7 @@ class HttpError extends Error {
 }
 
 function browserTabs() {
-  return webContents
-    .getAllWebContents()
-    .filter((c) => c.getType() === 'webview' && !c.isDestroyed());
+  return allContents();
 }
 
 function findTab(id) {

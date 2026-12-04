@@ -1,8 +1,8 @@
 // TinyTracks Fn-key helper (macOS only).
 //
-// Watches the Fn (Globe) key with an NSEvent global monitor on flagsChanged, the same approach
-// OpenWhispr uses. Unlike an event tap, this does not need the Input Monitoring permission.
-// Prints "down" or "up" on each change, one per line, to stdout.
+// Watches the Fn (Globe) key with an NSEvent global monitor on flagsChanged. A global monitor sees
+// keystrokes from every app, so macOS asks for Input Monitoring permission for this helper
+// (System Settings › Privacy & Security › Input Monitoring). Prints "down" or "up" on each change.
 //
 // Reads commands from stdin, one per line:
 //   paste  — presses Cmd+V in the frontmost app. Needs Accessibility permission; prints

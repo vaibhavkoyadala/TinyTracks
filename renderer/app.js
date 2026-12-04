@@ -754,11 +754,19 @@ async function refreshGpu() {
 init();
 
 // ----- browser pane ---------------------------------------------------------------
-// Each tab is a <webview> kept in the DOM; switching tabs only toggles visibility, so pages keep their state.
-// Cookies live in the persist:browser partition, so sign-ins survive a restart.
+// Each tab is a native page view owned by the main process (electron/browser_tabs.js). This file
+// keeps the tab strip and address bar, sends commands, and reports where the browser area is so the
+// active page is drawn on it. Cookies live in the persist:browser partition, so sign-ins survive a restart.
 
 const BROWSER_HOME = 'about:blank';
-const browser = { tabs: [], activeId: null, nextId: 1 };
+const browserPane = { tabs: [], activeId: null, nextId: 1 };
+let menuOpen = false; // the menu page covers the main view (see the menu section below)
+
+// Native page views draw above HTML, so the main process hides them while the menu or a terminal tab is shown.
+function syncNativeVisibility() {
+  const tab = activeBrowserTab();
+  sendBrowser({ op: 'covered', covered: menuOpen || Boolean(tab && tab.kind === 'terminal') });
+}
 
 function setBrowserMsg(text) {
   $('b-msg').textContent = text || '';
@@ -781,74 +789,45 @@ function normalizeUrl(raw) {
 }
 
 function activeBrowserTab() {
-  return browser.tabs.find((t) => t.id === browser.activeId) || null;
+  return browserPane.tabs.find((t) => t.id === browserPane.activeId) || null;
 }
 
-// The webview throws until its first dom-ready; treat that as "not ready yet".
-function withView(tab, fn) {
-  if (!tab) return;
-  try {
-    fn(tab.view);
-  } catch {
-    // not attached yet
-  }
+function sendBrowser(message) {
+  window.browser.command(message);
 }
 
 function newBrowserTab(url = BROWSER_HOME) {
-  const tab = { id: browser.nextId++, title: 'New tab', url, loading: false, view: null };
-  const view = document.createElement('webview');
-  view.setAttribute('partition', 'persist:browser');
-  view.setAttribute('src', url);
-  view.hidden = true;
-  tab.view = view;
-
-  view.addEventListener('page-title-updated', (e) => {
-    tab.title = e.title || tab.url;
-    renderBrowserTabs();
-  });
-  const onNavigate = (e) => {
-    if (e.isMainFrame === false) return;
-    tab.url = e.url;
-    if (tab.id === browser.activeId && document.activeElement !== $('b-url')) syncAddressBar();
-    renderBrowserTabs();
-  };
-  view.addEventListener('did-navigate', onNavigate);
-  view.addEventListener('did-navigate-in-page', onNavigate);
-  view.addEventListener('did-start-loading', () => {
-    tab.loading = true;
-    renderBrowserTabs();
-  });
-  view.addEventListener('did-stop-loading', () => {
-    tab.loading = false;
-    renderBrowserTabs();
-  });
-  view.addEventListener('did-fail-load', (e) => {
-    if (e.errorCode === -3 || e.isMainFrame === false) return; // -3 = aborted, e.g. user navigated away
-    tab.title = `Failed to load (${e.errorDescription})`;
-    renderBrowserTabs();
-  });
-
-  browser.tabs.push(tab);
-  $('b-views').append(view);
+  const tab = { id: browserPane.nextId++, kind: 'web', title: 'New tab', url, loading: false, canGoBack: false, canGoForward: false };
+  browserPane.tabs.push(tab);
+  sendBrowser({ op: 'create', id: tab.id, url });
   return tab;
 }
 
 function activateBrowserTab(id) {
-  browser.activeId = id;
-  for (const t of browser.tabs) t.view.hidden = t.id !== id;
+  browserPane.activeId = id;
   setBrowserMsg('');
+  const tab = activeBrowserTab();
+  if (tab && tab.kind === 'terminal') {
+    showTerminal(tab.id);
+  } else {
+    hideTerminals();
+    sendBrowser({ op: 'activate', id });
+    reportBrowserBounds();
+  }
+  syncNativeVisibility();
   renderBrowserTabs();
   syncAddressBar();
 }
 
 function closeBrowserTab(id) {
-  const i = browser.tabs.findIndex((t) => t.id === id);
+  const i = browserPane.tabs.findIndex((t) => t.id === id);
   if (i < 0) return;
-  const [tab] = browser.tabs.splice(i, 1);
-  tab.view.remove();
-  if (browser.activeId === id) {
-    const next = browser.tabs[i] || browser.tabs[i - 1] || null;
-    browser.activeId = null;
+  const [tab] = browserPane.tabs.splice(i, 1);
+  if (tab.kind === 'terminal') disposeTerminal(tab.id);
+  else sendBrowser({ op: 'close', id: tab.id });
+  if (browserPane.activeId === id) {
+    const next = browserPane.tabs[i] || browserPane.tabs[i - 1] || null;
+    browserPane.activeId = null;
     if (next) activateBrowserTab(next.id);
     else {
       renderBrowserTabs();
@@ -859,11 +838,31 @@ function closeBrowserTab(id) {
   }
 }
 
+// State from the main process: titles, URLs, loading, history, and pages that open new windows.
+function onBrowserEvent(e) {
+  if (e.type === 'open') {
+    activateBrowserTab(newBrowserTab(e.url).id);
+    return;
+  }
+  const tab = browserPane.tabs.find((t) => t.id === e.id);
+  if (!tab) return;
+  if (e.type === 'title') tab.title = e.title || tab.url;
+  if (e.type === 'navigate') {
+    tab.url = e.url;
+    if (tab.id === browserPane.activeId && document.activeElement !== $('b-url')) syncAddressBar();
+  }
+  if (e.type === 'loading') tab.loading = e.loading;
+  if (e.type === 'error') tab.title = `Failed to load (${e.error})`;
+  tab.canGoBack = Boolean(e.canGoBack);
+  tab.canGoForward = Boolean(e.canGoForward);
+  renderBrowserTabs();
+}
+
 function renderBrowserTabs() {
   const list = $('btab-list');
   list.replaceChildren(
-    ...browser.tabs.map((t) => {
-      const active = t.id === browser.activeId;
+    ...browserPane.tabs.map((t) => {
+      const active = t.id === browserPane.activeId;
       const title = t.loading ? `Loading… ${t.title}` : t.title;
       return el(
         'div',
@@ -891,22 +890,111 @@ function renderBrowserTabs() {
       );
     })
   );
-  $('b-empty').hidden = browser.tabs.length > 0;
-  const hasTab = Boolean(activeBrowserTab());
-  for (const id of ['b-back', 'b-fwd', 'b-reload']) $(id).disabled = !hasTab;
+  $('b-empty').hidden = browserPane.tabs.length > 0;
+  const tab = activeBrowserTab();
+  $('b-back').disabled = !(tab && tab.canGoBack);
+  $('b-fwd').disabled = !(tab && tab.canGoForward);
+  $('b-reload').disabled = !tab || tab.kind === 'terminal';
 }
 
 function syncAddressBar() {
   const tab = activeBrowserTab();
   $('b-url').value = tab && tab.url !== BROWSER_HOME ? tab.url : '';
+  $('b-url').disabled = Boolean(tab && tab.kind === 'terminal');
+}
+
+// Tells the main process where the browser area is, so the active page is drawn exactly on it.
+function reportBrowserBounds() {
+  const r = $('b-views').getBoundingClientRect();
+  sendBrowser({ op: 'bounds', rect: { x: r.left, y: r.top, width: r.width, height: r.height } });
+}
+
+// ----- terminal tabs ---------------------------------------------------------------
+// A terminal tab is one shell in the main process (electron/terminal.js), drawn by xterm.js in its own
+// element inside #term-host. #term-host covers the place where the web views are.
+const terminals = new Map(); // tab id -> { term, fit, host }
+
+function sendTerminal(message) {
+  window.terminal.command(message);
+}
+
+function newTerminalTab() {
+  const tab = { id: browserPane.nextId++, kind: 'terminal', title: 'Terminal', url: '', loading: false, canGoBack: false, canGoForward: false };
+  browserPane.tabs.push(tab);
+  const host = el('div', { class: 'term-tab', hidden: true });
+  $('term-host').append(host);
+  const term = new Terminal({
+    fontFamily: 'Menlo, Monaco, monospace',
+    fontSize: 13,
+    cursorBlink: true,
+    scrollback: 5000,
+    theme: { background: '#141414', foreground: '#e6e6e6' },
+  });
+  const fit = new FitAddon.FitAddon();
+  term.loadAddon(fit);
+  term.open(host);
+  term.onData((data) => sendTerminal({ op: 'input', id: tab.id, data }));
+  term.onResize(({ cols, rows }) => sendTerminal({ op: 'resize', id: tab.id, cols, rows }));
+  terminals.set(tab.id, { term, fit, host });
+  host.hidden = false;
+  fit.fit();
+  host.hidden = true;
+  sendTerminal({ op: 'create', id: tab.id, cols: term.cols, rows: term.rows });
+  return tab;
+}
+
+function showTerminal(id) {
+  $('b-views').hidden = true;
+  $('term-host').hidden = false;
+  for (const [tid, t] of terminals) t.host.hidden = tid !== id;
+  const t = terminals.get(id);
+  if (t) {
+    t.fit.fit();
+    t.term.focus();
+  }
+}
+
+function hideTerminals() {
+  $('b-views').hidden = false;
+  $('term-host').hidden = true;
+}
+
+function disposeTerminal(id) {
+  sendTerminal({ op: 'close', id });
+  const t = terminals.get(id);
+  if (!t) return;
+  terminals.delete(id);
+  t.term.dispose();
+  t.host.remove();
+}
+
+function onTerminalEvent(e) {
+  const t = terminals.get(e.id);
+  if (!t) return;
+  if (e.type === 'data') t.term.write(e.data);
+  if (e.type === 'exit') t.term.write(`\r\n[process exited${e.code == null ? '' : ` with code ${e.code}`}]\r\n`);
+}
+
+// The browser area changed size: move the native page and refit the terminal, if one is showing.
+function onBrowserAreaResize() {
+  reportBrowserBounds();
+  const tab = activeBrowserTab();
+  const t = tab && tab.kind === 'terminal' ? terminals.get(tab.id) : null;
+  if (t) t.fit.fit();
 }
 
 function initBrowser() {
+  window.browser.onEvent(onBrowserEvent);
+  window.terminal.onEvent(onTerminalEvent);
+  new ResizeObserver(onBrowserAreaResize).observe(document.querySelector('.bviews'));
+  window.addEventListener('resize', onBrowserAreaResize);
+
   $('btab-new').addEventListener('click', () => {
     const tab = newBrowserTab();
     activateBrowserTab(tab.id);
     $('b-url').focus();
   });
+  $('btab-term').addEventListener('click', () => activateBrowserTab(newTerminalTab().id));
 
   $('b-form').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -922,15 +1010,17 @@ function initBrowser() {
       return;
     }
     tab.url = url;
-    withView(tab, (v) => {
-      v.src = url;
-    });
+    sendBrowser({ op: 'navigate', id: tab.id, url });
     renderBrowserTabs();
   });
 
-  $('b-back').addEventListener('click', () => withView(activeBrowserTab(), (v) => v.canGoBack() && v.goBack()));
-  $('b-fwd').addEventListener('click', () => withView(activeBrowserTab(), (v) => v.canGoForward() && v.goForward()));
-  $('b-reload').addEventListener('click', () => withView(activeBrowserTab(), (v) => v.reload()));
+  const withActive = (op) => {
+    const tab = activeBrowserTab();
+    if (tab) sendBrowser({ op, id: tab.id });
+  };
+  $('b-back').addEventListener('click', () => withActive('back'));
+  $('b-fwd').addEventListener('click', () => withActive('forward'));
+  $('b-reload').addEventListener('click', () => withActive('reload'));
 
   activateBrowserTab(newBrowserTab().id);
 }
@@ -940,14 +1030,13 @@ initBrowser();
 // ----- menu page --------------------------------------------------------------------
 // The menu covers the main view. Its panels poll only while it is open.
 
-let menuOpen = false;
-
 function setMenuOpen(open) {
   menuOpen = open;
   $('settings').hidden = !open;
-  // The main view keeps its layout while the menu is open (visibility, not display: none),
-  // so the browser webviews keep their size and do not come back with a stale, cut-off frame.
+  // The main view keeps its layout while the menu is open (visibility, not display: none).
   $('workspace').classList.toggle('covered', open);
+  // Page views are native and draw above HTML, so the main process hides them while the menu is open.
+  syncNativeVisibility();
   if (open) refreshActiveTab();
 }
 
