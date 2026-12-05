@@ -18,6 +18,7 @@
   "build": {
     "appId": "com.vaibhavkoyadala.tinytracks",
     "productName": "TinyTracks",
+    "afterPack": "build/adhoc-sign.js",
     "files": [
       "electron/**/*",
       "renderer/**/*",
