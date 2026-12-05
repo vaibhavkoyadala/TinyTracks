@@ -45,6 +45,13 @@ class Stub(BaseHTTPRequestHandler):
                     {"id": "photontap/echo", "name": "Echo"},
                     {"id": "anthropic/claude-sonnet-4-5"},
                 ]})
+            if self.path.startswith("/inkling/"):  # a host that serves Inkling 2 next to other models
+                return self._send(200, {"object": "list", "data": [
+                    {"id": "thinkingmachines/Inkling-2-Mini"},
+                    {"id": "inkling-2-small"},
+                    {"id": "inkling 1"},
+                    {"id": "meta/llama-3-70b"},
+                ]})
             return self._send(200, {"object": "list", "data": [{"id": i} for i in OPENAI_IDS]})
         self._send(404, {"error": {"message": "not found"}})
 
@@ -73,6 +80,7 @@ class UpstreamTest(unittest.TestCase):
         cls.thread.start()
         cls.root = f"http://127.0.0.1:{cls.server.server_address[1]}"
         cls.photon = upstream.Config("photon-tap/", "Photon Tap", cls.root + "/api/v1", KEY)
+        cls.inkling = upstream.Config("inkling/", "Inkling 2", cls.root + "/inkling/v1", KEY, only=upstream.INKLING_2)
         cls.openai = upstream.Config("openai/", "OpenAI", cls.root + "/v1", KEY, chat_only=True)
 
     @classmethod
@@ -164,6 +172,36 @@ class UpstreamTest(unittest.TestCase):
         with self.assertRaises(upstream.UpstreamError) as ctx:
             upstream.chat_stream(self.openai, {"model": "openai/gpt-missing", "messages": [], "stream": True})
         self.assertEqual(ctx.exception.status, 404)
+
+    def test_inkling_lists_only_inkling_2_models(self):
+        models = upstream.list_models(self.inkling)
+        self.assertEqual([m["id"] for m in models], [
+            "inkling/inkling-2-small",
+            "inkling/thinkingmachines/Inkling-2-Mini",
+        ])
+        self.assertEqual(models[0]["owned_by"], "Inkling 2")
+
+    def test_inkling_streams_with_the_bare_model_name(self):
+        lines = list(upstream.chat_stream(self.inkling, {
+            "model": "inkling/thinkingmachines/Inkling-2-Mini", "messages": [], "stream": True,
+        }))
+        self.assertIn(b"data: [DONE]\n", lines)
+        _, headers, sent = Stub.seen[-1]
+        self.assertEqual(sent["model"], "thinkingmachines/Inkling-2-Mini")
+        self.assertEqual(sent["stream"], True)
+        self.assertEqual(headers["Authorization"], f"Bearer {KEY}")
+
+    def test_inkling_config_from_env(self):
+        env = {"INKLING_BASE_URL": "https://host.test/v1/", "INKLING_API_KEY": f" {KEY} "}
+        cfgs = upstream.configs_from_env(env)
+        self.assertEqual([c.prefix for c in cfgs], ["inkling/"])
+        self.assertEqual(cfgs[0].base_url, "https://host.test/v1")
+        self.assertIs(upstream.config_for_model(cfgs, "inkling/inkling-2-small"), cfgs[0])
+
+    def test_inkling_partial_or_invalid_settings_are_off(self):
+        self.assertEqual(upstream.configs_from_env({"INKLING_BASE_URL": "https://host.test/v1"}), [])
+        self.assertEqual(upstream.configs_from_env({"INKLING_API_KEY": KEY}), [])
+        self.assertEqual(upstream.configs_from_env({"INKLING_BASE_URL": "host.test", "INKLING_API_KEY": KEY}), [])
 
     def test_unreachable_is_a_502(self):
         dead = upstream.Config("openai/", "OpenAI", "http://127.0.0.1:9/v1", KEY, chat_only=True)

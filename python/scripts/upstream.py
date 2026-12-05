@@ -1,12 +1,15 @@
-"""External upstreams for the local OpenAI-compatible API: Photon Tap and OpenAI.
+"""External upstreams for the local OpenAI-compatible API: Photon Tap, OpenAI and Inkling 2.
 
 Each upstream is configured from the environment and speaks the OpenAI chat API:
   Photon Tap  PHOTON_TAP_BASE_URL (e.g. http://127.0.0.1:8090/api/v1) and PHOTON_TAP_API_KEY (sk-pt-v1-...)
   OpenAI      OPENAI_API_KEY, and optionally OPENAI_BASE_URL (default https://api.openai.com/v1)
+  Inkling 2   INKLING_BASE_URL (any OpenAI-compatible host that serves Inkling 2) and INKLING_API_KEY.
+              Only Inkling 2 models are listed (ids containing "inkling-2", "inkling 2" or "inkling2").
 
 An upstream is on when its variables are set. Its models are listed with a prefix, so ids never clash:
-  photon-tap/anthropic/claude-sonnet-4-5    openai/gpt-4o
+  photon-tap/anthropic/claude-sonnet-4-5    openai/gpt-4o    inkling/thinkingmachines/inkling-2-small
 Requests are forwarded with only the model id changed, and the key stays in this process.
+Streaming (stream: true) is passed through as server-sent events as the upstream produces them.
 Calls block, so callers run them on a worker thread.
 """
 from __future__ import annotations
@@ -29,6 +32,9 @@ LIST_TTL = 300      # seconds to reuse a model list
 OPENAI_CHAT = re.compile(r"^(gpt-|o\d)")
 OPENAI_NOT_CHAT = re.compile(r"(audio|realtime|tts|transcribe|image|embedding|moderation|search|instruct|dall-e|whisper|davinci|babbage)")
 
+# Inkling 2 hosts name it differently (inkling-2-small, Inkling-2-Mini, inkling 2), so match loosely.
+INKLING_2 = re.compile(r"inkling[-_ ]?2", re.IGNORECASE)
+
 
 class UpstreamError(Exception):
     def __init__(self, status: int, message: str):
@@ -44,6 +50,7 @@ class Config:
     base_url: str
     api_key: str
     chat_only: bool = False  # filter the model list down to chat models (OpenAI)
+    only: re.Pattern | None = None  # keep only the models whose upstream id matches (Inkling 2)
 
 
 def _warn(text: str) -> None:
@@ -74,6 +81,14 @@ def configs_from_env(env: Mapping[str, str] | None = None) -> list[Config]:
         openai_base = (env.get("OPENAI_BASE_URL") or "https://api.openai.com/v1").strip().rstrip("/")
         if _valid_base(openai_base, "OPENAI_BASE_URL"):
             found.append(Config("openai/", "OpenAI", openai_base, openai_key, chat_only=True))
+
+    inkling_base = (env.get("INKLING_BASE_URL") or "").strip().rstrip("/")
+    inkling_key = (env.get("INKLING_API_KEY") or "").strip()
+    if inkling_base and inkling_key:
+        if _valid_base(inkling_base, "INKLING_BASE_URL"):
+            found.append(Config("inkling/", "Inkling 2", inkling_base, inkling_key, only=INKLING_2))
+    elif inkling_base or inkling_key:
+        _warn("Inkling 2 is off: set both INKLING_BASE_URL and INKLING_API_KEY")
     return found
 
 
@@ -144,6 +159,8 @@ def list_models(cfg: Config) -> list[dict]:
             continue
         raw_id = item["id"]
         if cfg.chat_only and not (OPENAI_CHAT.match(raw_id) and not OPENAI_NOT_CHAT.search(raw_id)):
+            continue
+        if cfg.only is not None and not cfg.only.search(raw_id):
             continue
         models.append({
             "id": cfg.prefix + raw_id,
