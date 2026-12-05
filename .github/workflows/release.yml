@@ -26,7 +26,7 @@ jobs:
             py_target: aarch64-apple-darwin
             build_args: "--mac dmg --arm64"
             artifacts: "dist/*.dmg"
-          - os: windows-latest
+          - os: windows-2022   # pinned: ships Visual Studio 2022, which node-gyp needs for native rebuilds
             py_target: x86_64-pc-windows-msvc
             build_args: "--win nsis --x64"
             artifacts: "dist/*.exe"
@@ -95,7 +95,7 @@ jobs:
           # node-gyp reads PYTHON; use the setup-python interpreter that has setuptools.
           export PYTHON="$(python -c 'import sys; print(sys.executable)')"
           # Windows: node-gyp 9 finds Visual Studio 2022 only when told the version (ignored elsewhere).
-          export npm_config_msvs_version=2022
+          export npm_config_msvs_version=2022 GYP_MSVS_VERSION=2022
           npx electron-builder ${{ matrix.build_args }} --publish never
 
       - uses: actions/upload-artifact@v5
