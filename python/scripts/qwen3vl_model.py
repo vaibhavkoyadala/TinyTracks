@@ -243,33 +243,34 @@ class TextModel:
         return x, (k, v)
 
     def _layer_decode(self, i: int, x: Tensor, cos4: Tensor, sin4: Tensor, kc: Tensor, vc: Tensor,
-                      onehot: Tensor, mask: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+                      pv) -> Tensor:
         """One generated token against a fixed-size cache. Shapes never change, so kernels are reused."""
         c = self.cfg
         h = rms_norm(x, self.w[f"layers.{i}.input_layernorm.weight"], c.eps)
         q, k, v = self._project(i, h, 1)
         q = q * cos4 + rotate_half(q) * sin4
         k = k * cos4 + rotate_half(k) * sin4
-        kc = kc * (1.0 - onehot) + k * onehot
-        vc = vc * (1.0 - onehot) + v * onehot
-        o = q.scaled_dot_product_attention(kc, vc, attn_mask=mask, enable_gqa=True)
+        # Write this position in place (the cache buffers are reused every step), then attend over the
+        # filled prefix 0..pv only. Nothing else in the cache is read or rewritten.
+        kc[:, :, pv:pv + 1, :] = k.cast(kc.dtype)
+        vc[:, :, pv:pv + 1, :] = v.cast(vc.dtype)
+        o = q.scaled_dot_product_attention(kc[:, :, :pv + 1, :].cast(q.dtype), vc[:, :, :pv + 1, :].cast(q.dtype),
+                                           enable_gqa=True)
         o = linear(o.transpose(1, 2).reshape(1, 1, c.heads * c.head_dim), self.w[f"layers.{i}.self_attn.o_proj.weight"])
-        return self._feed_forward(i, x + o), kc, vc
+        return self._feed_forward(i, x + o)
 
-    def decode_body(self, x: Tensor, cos4: Tensor, sin4: Tensor, onehot: Tensor, mask: Tensor, *flat: Tensor):
-        """One generated token against fixed-size caches, as a pure function of its tensor inputs.
+    def decode_body(self, x: Tensor, cos4: Tensor, sin4: Tensor, pv, *flat: Tensor):
+        """One generated token. pv is the cache position it is written to, a symbolic Variable bound per step.
 
-        flat holds (K, V) per layer, each (1, kv_heads, max_len, head_dim). Returns (logits, *new flat caches).
-        The runtime wraps this in TinyJit, so the graph is recorded once and replayed for every token.
+        flat holds (K, V) per layer, each (1, kv_heads, max_len, head_dim). They are written in place, so the
+        step returns only the logits. The runtime wraps this in TinyJit, so it is recorded once and replayed.
         """
-        new_flat: list[Tensor] = []
         h = x
         for i in range(self.cfg.layers):
-            h, kc, vc = self._layer_decode(i, h, cos4, sin4, flat[2 * i], flat[2 * i + 1], onehot, mask)
-            new_flat += [kc, vc]
+            h = self._layer_decode(i, h, cos4, sin4, flat[2 * i], flat[2 * i + 1], pv)
         hn = rms_norm(h, self.w["norm.weight"], self.cfg.eps)[:, 0]
         logits = (hn.cast(FP16) @ self.w["lm_head.weight"].T).cast(FP32)
-        return (logits.realize(), *new_flat)
+        return (logits.realize(),)
 
     def forward(self, x: Tensor, cos: Tensor, sin: Tensor, cache: list | None,
                 deepstack: list[Tensor] | None = None) -> tuple[Tensor, list]:

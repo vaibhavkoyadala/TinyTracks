@@ -48,6 +48,10 @@
               <span>Chat</span>
               <select id="chat-model-select" class="chat-model-select" aria-label="Chat model"></select>
             </div>
+            <label class="chat-toggle" title="Let the vision model work the screen for your request (asks first)">
+              <input type="checkbox" id="chat-computer"> Computer use
+            </label>
+            <button type="button" id="chat-computer-stop" class="text-btn" hidden>Stop</button>
             <button type="button" id="chat-clear" class="text-btn" title="Clear the conversation">Clear</button>
           </div>
           <div id="chat-log" class="chat-log" role="log" aria-live="polite">
@@ -78,6 +82,7 @@
             <button class="tab active" role="tab" data-tab="models" aria-selected="true">Models</button>
             <button class="tab" role="tab" data-tab="dashboard" aria-selected="false">API</button>
             <button class="tab" role="tab" data-tab="requests" aria-selected="false">Requests</button>
+            <button class="tab" role="tab" data-tab="apispec" aria-selected="false">API spec</button>
             <p class="nav-group">Tinygrad</p>
             <button class="tab" role="tab" data-tab="beam" aria-selected="false">Beam search</button>
             <button class="tab" role="tab" data-tab="kernels" aria-selected="false">Kernels</button>
@@ -86,6 +91,8 @@
             <button class="tab" role="tab" data-tab="health" aria-selected="false">Health</button>
             <p class="nav-group">Voice</p>
             <button class="tab" role="tab" data-tab="voice" aria-selected="false">Push to talk</button>
+            <p class="nav-group">Developer</p>
+            <button class="tab" role="tab" data-tab="logs" aria-selected="false">Logs</button>
           </nav>
 
           <main class="settings-pane">
@@ -276,6 +283,26 @@
             <section id="tab-health" class="tab-body" role="tabpanel">
               <h2 class="section">Health</h2>
               <pre id="health-out" class="output"></pre>
+            </section>
+
+            <!-- Logs: the app log, updated every second while this tab is open -->
+            <section id="tab-logs" class="tab-body" role="tabpanel">
+              <h2 class="section">Logs</h2>
+              <div class="logs-bar">
+                <input id="logs-filter" type="search" placeholder="Filter, e.g. computer or chat" aria-label="Filter log lines">
+                <span id="logs-count" class="sub"></span>
+              </div>
+              <pre id="logs-out" class="output logs-out" aria-live="off"></pre>
+            </section>
+
+            <!-- API spec: the OpenAPI documents bundled with the app -->
+            <section id="tab-apispec" class="tab-body" role="tabpanel">
+              <h2 class="section">API spec</h2>
+              <div class="spec-switch" role="group" aria-label="Which API">
+                <button type="button" class="spec-btn active" data-spec="internal">App API</button>
+                <button type="button" class="spec-btn" data-spec="openai">OpenAI-compatible API</button>
+              </div>
+              <div id="apispec-out" class="apispec"></div>
             </section>
 
             <!-- Voice: push to talk -->

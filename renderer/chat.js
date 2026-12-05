@@ -58,7 +58,25 @@ async function sendChat(raw) {
   pendingImage = null;
   renderAttachment();
   try {
-    const reply = await window.assistant.chat(history, image ? image.dataUrl : null, selectedChatModel());
+    // Computer use works from the screen, so an attached image is not sent in that mode.
+    const computerUse = $('chat-computer').checked;
+    if (computerUse) $('chat-computer-stop').hidden = false;
+    let reply;
+    // Each computer-use step reports here, so the pending bubble shows progress instead of "Thinking…".
+    const stopProgress = computerUse
+      ? window.assistant.onComputerProgress((text) => {
+        pending.querySelector('.bubble-text').textContent = text;
+        log('info', 'computer', text);
+      })
+      : () => {};
+    try {
+      reply = computerUse
+        ? await window.assistant.computer(history)
+        : await window.assistant.chat(history, image ? image.dataUrl : null, selectedChatModel());
+    } finally {
+      stopProgress();
+      $('chat-computer-stop').hidden = true;
+    }
     for (const step of reply.steps) addStepBubble(step, pending);
     pending.className = 'bubble assistant';
     pending.querySelector('.bubble-text').textContent = reply.answer;
@@ -183,6 +201,10 @@ $('chat-input').addEventListener('keydown', (e) => {
 });
 $('chat-clear').addEventListener('click', clearChat);
 $('chat-attach').addEventListener('click', attachImage);
+$('chat-computer-stop').addEventListener('click', () => {
+  window.assistant.computerStop();
+  log('info', 'chat', 'computer use: stop pressed');
+});
 $('chat-attachment-remove').addEventListener('click', () => {
   pendingImage = null;
   renderAttachment();

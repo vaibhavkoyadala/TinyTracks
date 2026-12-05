@@ -27,11 +27,30 @@ contextBridge.exposeInMainWorld('backend', {
   request: (method, path, body) => ipcRenderer.invoke('backend:request', { method, path, body }),
 });
 
+// OpenAPI spec for 'internal' (the Menu's API) or 'openai' (the compatible server).
+// The app log, read in pieces for the Logs tab.
+contextBridge.exposeInMainWorld('logs', {
+  read: (offset) => ipcRenderer.invoke('logs:read', { offset }),
+});
+
+contextBridge.exposeInMainWorld('openapi', {
+  get: (name) => ipcRenderer.invoke('openapi:get', name),
+});
+
 contextBridge.exposeInMainWorld('assistant', {
   status: () => ipcRenderer.invoke('assistant:status'),
   chat: (messages, attachment = null, modelId = null) => ipcRenderer.invoke('assistant:chat', { messages, attachment, modelId }),
   pickImage: () => ipcRenderer.invoke('chat:pick-image'),
   transcribe: (wav) => ipcRenderer.invoke('assistant:transcribe', wav),
+  // Computer use: the vision model works the screen for one goal (after the user allows it).
+  computer: (messages) => ipcRenderer.invoke('assistant:computer', { messages }),
+  computerStop: () => ipcRenderer.invoke('assistant:computer-stop'),
+  // Calls onText(line) with each progress line of a computer-use run. Returns the unsubscribe function.
+  onComputerProgress: (onText) => {
+    const listener = (_event, text) => onText(text);
+    ipcRenderer.on('computer:progress', listener);
+    return () => ipcRenderer.removeListener('computer:progress', listener);
+  },
   // Realtime transcription while Fn is held: open, send 16-bit PCM at 24 kHz, then finish for the text.
   streamStart: () => ipcRenderer.invoke('assistant:stream-start'),
   streamAudio: (pcm) => ipcRenderer.send('assistant:stream-audio', pcm),

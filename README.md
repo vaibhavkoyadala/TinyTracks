@@ -42,7 +42,6 @@ The Models tab lists the catalog, starts and pauses downloads, and deletes weigh
 | POST | `/api/models/{id}/download` | Start or resume a download (202) |
 | POST | `/api/models/{id}/download/pause` | Pause a download and keep the partial files |
 | DELETE | `/api/models/{id}` | Delete weights (409 while loaded or downloading) |
-| POST | `/api/models/{id}/load` | Load weights into memory (paused) |
 | POST | `/api/models/{id}/play` | Load if needed, then go live |
 | POST | `/api/models/{id}/pause` | Stop serving; stays loaded |
 | POST | `/api/models/{id}/eject` | Unload from memory (409 during a benchmark) |
@@ -76,6 +75,18 @@ curl http://127.0.0.1:8080/v1/chat/completions \
 - Errors use the OpenAI shape, `{"error": {"message", "type", "code"}}`: 401 bad key, 404 unknown model,
   503 model not live, 400 bad request or context too long.
 - Not implemented: `top_p`, tools, and stored responses.
+
+### External models (Photon Tap, OpenAI, Inkling 2)
+
+Set these variables in the environment to add chat models from hosted upstreams. Each upstream is on only when both of its variables are set. Its models appear in the chat picker and the API with a prefix (`openai/gpt-4o`, `inkling/...`). Requests stream as the upstream produces them.
+
+| Upstream | Variables |
+|---|---|
+| Photon Tap | `PHOTON_TAP_BASE_URL` (e.g. `http://127.0.0.1:8090/api/v1`), `PHOTON_TAP_API_KEY` |
+| OpenAI | `OPENAI_API_KEY`, optional `OPENAI_BASE_URL` (default `https://api.openai.com/v1`) |
+| Inkling 2 | `INKLING_BASE_URL` (an OpenAI-compatible host that serves Inkling 2), `INKLING_API_KEY` |
+
+Inkling 2 is a text and image chat model, not a realtime audio model. Only Inkling 2 models from the host are listed.
 
 ### Speech recognition (Whisper)
 

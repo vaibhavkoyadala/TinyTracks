@@ -14,7 +14,7 @@ from pathlib import Path
 
 import jinja2
 import numpy as np
-from tinygrad import Tensor, TinyJit
+from tinygrad import Tensor, TinyJit, Variable, dtypes
 from tokenizers import Tokenizer
 
 import qwen3vl_model
@@ -64,6 +64,12 @@ class LoadedVLM:
         self.vision = self.family.VisionTower(vision_cfg, visual)
         self.text = self.family.TextModel(text_cfg, text)
         self._step = TinyJit(self.text.decode_body)   # recorded on the first tokens, then replayed
+        # One set of fixed-size KV buffers per loaded model, reused by every request. Decode writes each
+        # token into its slot in place, so a step never copies the whole cache.
+        kv_shape = (1, text_cfg.kv_heads, max_context, text_cfg.head_dim)
+        self._kv = [Tensor.zeros(*kv_shape, dtype=dtypes.float16).contiguous().realize()
+                    for _ in range(2 * text_cfg.layers)]
+        self._pos = Variable("pos", 0, max_context - 1)
         self.tokenizer = Tokenizer.from_file(str(model_dir / "tokenizer.json"))
         self.image_pad = self.tokenizer.token_to_id(IMAGE_PAD)
 
@@ -166,14 +172,15 @@ class LoadedVLM:
         info["prefill_s"] = _time.perf_counter() - start
         first_at = _time.perf_counter()
 
-        # Move the prefill cache into fixed-size buffers, so every decode step has the same shapes.
+        # Copy the prefill cache into the model's fixed-size buffers. Decode then writes in place.
         cfg = self.text.cfg
         max_len = self.max_context
         length = len(prompt.ids)
-        flat: list[Tensor] = []
-        for k, v in cache:
-            pad = Tensor.zeros(1, cfg.kv_heads, max_len - length, cfg.head_dim)
-            flat += [k.cat(pad, dim=2).realize(), v.cat(pad, dim=2).realize()]
+        for i, (k, v) in enumerate(cache):
+            self._kv[2 * i][:, :, :length, :] = k.cast(dtypes.float16)
+            self._kv[2 * i + 1][:, :, :length, :] = v.cast(dtypes.float16)
+        Tensor.realize(*self._kv)
+        flat = self._kv
         pos = length - 1
 
         produced = 0
@@ -190,13 +197,9 @@ class LoadedVLM:
             pos += 1
             x = self.text.embed([token])
             cos, sin = self._rope(np.full((3, 1), next_pos, dtype=np.int64))
-            onehot = np.zeros((1, 1, max_len, 1), dtype=np.float32)
-            onehot[0, 0, pos, 0] = 1.0
-            allowed = np.where(np.arange(max_len) <= pos, 0.0, -np.inf).astype(np.float32).reshape(1, 1, 1, max_len)
             out = self._step(x, cos.reshape(1, 1, 1, cfg.head_dim), sin.reshape(1, 1, 1, cfg.head_dim),
-                             Tensor(onehot), Tensor(allowed), *flat)
+                             self._pos.bind(pos), *flat)
             logits = out[0]
-            flat = list(out[1:])
             next_pos += 1
         info["decode_s"] = _time.perf_counter() - first_at
         info["total_s"] = _time.perf_counter() - start

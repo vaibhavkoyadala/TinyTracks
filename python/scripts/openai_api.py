@@ -59,7 +59,16 @@ async def _upstream_chat(body: dict, model_id: str, cfg: upstream.Config):
 
 
 def build_app(serving: Serving) -> FastAPI:
-    app = FastAPI(title="TinyTracks OpenAI-compatible API", version="1.0")
+    app = FastAPI(
+        title="TinyTracks OpenAI-compatible API",
+        version="1.0",
+        description=(
+            "Drop-in for the OpenAI API, served from this Mac. Send the API key from TinyTracks as a Bearer token.\n\n"
+            "Realtime transcription is a WebSocket at `/v1/realtime` (not described here). Connect with the same key, "
+            "send `transcription_session.update` and `input_audio_buffer.append` (base64 pcm16, 24 kHz) events, "
+            "and read `conversation.item.input_audio_transcription.delta` and `.completed` events back."
+        ),
+    )
     upstreams = upstream.configs_from_env()
     app.add_middleware(RequestLogMiddleware, server="openai", store=serving.store)
 

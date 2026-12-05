@@ -129,15 +129,7 @@ def delete_model(model_id: str) -> dict:
         return _model_view(manager.delete(model_id))
 
 
-# ----- models: serving (load / eject / play / pause) --------------------------
-
-@app.post("/api/models/{model_id}/load", dependencies=[Depends(require_token)])
-def load_model(model_id: str) -> dict:
-    with _errors():
-        manager.get(model_id)
-        serving.load(model_id)
-        return _model_view(manager.get(model_id))
-
+# ----- models: serving (eject / play / pause) --------------------------
 
 @app.post("/api/models/{model_id}/eject", dependencies=[Depends(require_token)])
 def eject_model(model_id: str) -> dict:

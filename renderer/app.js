@@ -48,8 +48,144 @@ document.querySelectorAll('.tab').forEach((btn) => {
       s.classList.toggle('active', s.id === `tab-${activeTab}`);
     });
     refreshActiveTab();
+    if (activeTab === 'apispec') refreshApiSpec();
+    if (activeTab === 'logs') startLogs(); else stopLogs();
   });
 });
+
+// ----- logs -----------------------------------------------------------------------------
+// Reads the app log every second while the tab is open. Keeps the last 2000 lines.
+
+const LOG_KEEP = 2000;
+let logsOffset = null;   // byte position after the last read; null means "from near the end"
+let logsLines = [];
+let logsTimer = null;
+
+function startLogs() {
+  if (logsTimer) return;
+  pollLogs();
+  logsTimer = setInterval(pollLogs, 1000);
+}
+
+function stopLogs() {
+  if (logsTimer) clearInterval(logsTimer);
+  logsTimer = null;
+}
+
+async function pollLogs() {
+  try {
+    const r = await window.logs.read(logsOffset);
+    if (r.reset) logsLines = [];
+    logsOffset = r.offset;
+    if (!r.text) return;
+    logsLines.push(...r.text.split('\n').filter(Boolean));
+    if (logsLines.length > LOG_KEEP) logsLines = logsLines.slice(-LOG_KEEP);
+    renderLogs();
+  } catch (err) {
+    $('logs-out').textContent = `Could not read the log: ${err.message}`;
+  }
+}
+
+function renderLogs() {
+  const out = $('logs-out');
+  const filter = $('logs-filter').value.trim().toLowerCase();
+  const lines = filter ? logsLines.filter((l) => l.toLowerCase().includes(filter)) : logsLines;
+  const atBottom = out.scrollTop + out.clientHeight >= out.scrollHeight - 24;
+  out.textContent = lines.join('\n');
+  $('logs-count').textContent = `${lines.length} line${lines.length === 1 ? '' : 's'}`;
+  if (atBottom) out.scrollTop = out.scrollHeight;
+}
+
+$('logs-filter').addEventListener('input', renderLogs);
+
+// ----- API spec -----------------------------------------------------------------------
+// The OpenAPI documents are bundled with the app. They do not need the backend to be up.
+
+let specName = 'internal';
+const specCache = {};
+const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete'];
+
+async function refreshApiSpec() {
+  const out = $('apispec-out');
+  try {
+    if (!specCache[specName]) specCache[specName] = await window.openapi.get(specName);
+    renderApiSpec(specCache[specName]);
+  } catch (err) {
+    out.replaceChildren(el('p', { class: 'msg error', text: `Could not read the API spec: ${err.message}` }));
+  }
+}
+
+document.querySelectorAll('.spec-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    specName = btn.dataset.spec;
+    document.querySelectorAll('.spec-btn').forEach((b) => b.classList.toggle('active', b === btn));
+    refreshApiSpec();
+  });
+});
+
+// Builds the readable reference: one collapsible card per operation.
+function renderApiSpec(spec) {
+  const out = $('apispec-out');
+  const cards = [];
+  for (const path of Object.keys(spec.paths || {})) {
+    for (const method of HTTP_METHODS) {
+      const op = spec.paths[path][method];
+      if (op) cards.push(operationCard(method, path, op));
+    }
+  }
+  out.replaceChildren(
+    el('p', { class: 'sub spec-info', text: `${spec.info.title} · version ${spec.info.version} · OpenAPI ${spec.openapi} · ${cards.length} operations` }),
+    el('p', { class: 'sub spec-info', text: spec.info.description || '' }),
+    ...cards,
+  );
+}
+
+function operationCard(method, path, op) {
+  const parts = [];
+  if (op.description) parts.push(el('p', { class: 'spec-text', text: op.description }));
+  if (op.security && op.security.length) parts.push(el('p', { class: 'sub', text: 'Requires the API key.' }));
+
+  const params = op.parameters || [];
+  if (params.length) {
+    parts.push(el('table', { class: 'grid spec-table' },
+      el('thead', {}, el('tr', {}, el('th', { text: 'Name' }), el('th', { text: 'In' }), el('th', { text: 'Type' }), el('th', { text: 'Required' }))),
+      el('tbody', {}, ...params.map((p) => el('tr', {},
+        el('td', { class: 'mono', text: p.name }),
+        el('td', { text: p.in }),
+        el('td', { class: 'mono', text: schemaType(p.schema) }),
+        el('td', { text: p.required ? 'yes' : 'no' }),
+      ))),
+    ));
+  }
+
+  for (const [media, body] of Object.entries((op.requestBody && op.requestBody.content) || {})) {
+    parts.push(el('p', { class: 'sub', text: `Request body (${media})` }),
+      el('pre', { class: 'output', text: JSON.stringify(body.schema || {}, null, 2) }));
+  }
+
+  const responses = Object.entries(op.responses || {});
+  if (responses.length) {
+    parts.push(el('ul', { class: 'spec-responses' }, ...responses.map(([code, r]) =>
+      el('li', {}, el('span', { class: 'mono', text: code }), ' ', el('span', { text: r.description || '' })))));
+  }
+
+  return el('details', { class: 'op' },
+    el('summary', {},
+      el('span', { class: `verb verb-${method}`, text: method.toUpperCase() }),
+      el('span', { class: 'mono', text: path }),
+      op.summary ? el('span', { class: 'sub', text: op.summary }) : null,
+    ),
+    ...parts,
+  );
+}
+
+function schemaType(schema) {
+  if (!schema) return '';
+  if (schema.$ref) return schema.$ref.split('/').pop();
+  if (schema.anyOf) return schema.anyOf.map(schemaType).filter(Boolean).join(' | ');
+  if (schema.type === 'array') return `${schemaType(schema.items)}[]`;
+  return schema.type || '';
+}
 
 // ----- backend status ---------------------------------------------------------------
 

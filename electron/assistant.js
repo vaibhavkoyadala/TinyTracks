@@ -17,8 +17,8 @@ const path = require('node:path');
 const TRANSCRIBE_TIMEOUT_MS = 120_000;
 
 // callBackend(method, path, body) reaches the Python server's internal /api routes with the token.
-// Model id prefixes for external upstreams (Photon Tap, OpenAI), as the local API lists them.
-const EXTERNAL_PREFIXES = ['photon-tap/', 'openai/'];
+// Model id prefixes for external upstreams (Photon Tap, OpenAI, Inkling 2), as the local API lists them.
+const EXTERNAL_PREFIXES = ['photon-tap/', 'openai/', 'inkling/'];
 const isExternal = (id) => EXTERNAL_PREFIXES.some((p) => id.startsWith(p));
 
 function createAssistant({ callBackend, log }) {
@@ -156,7 +156,26 @@ function createAssistant({ callBackend, log }) {
     stream = null;
   }
 
-  return { status, chat, transcribe, visionRead, startStream, streamAudio, finishStream, cancelStream };
+  // Chat with the live vision model. messages may carry image parts. Returns the reply text.
+  async function visionChat(messages) {
+    const started = Date.now();
+    const [serving, models] = await Promise.all([callBackend('GET', '/api/serving'), callBackend('GET', '/api/models')]);
+    const vision = models.models.find((m) => m.family === 'vision' && m.state === 'live');
+    if (!vision) throw new Error('No vision model is live. Load Qwen VL in Menu › Models and press PLAY.');
+    const res = await postJson(`${serving.base_url}/chat/completions`, { Authorization: `Bearer ${serving.api_key}` }, {
+      model: vision.id,
+      stream: false,
+      max_tokens: 512,
+      messages,
+    });
+    const data = readResult(res);
+    const text = data.choices?.[0]?.message?.content;
+    if (typeof text !== 'string') throw new Error('The vision model returned no text.');
+    log.info('assistant', `vision chat model=${vision.id} ms=${Date.now() - started} status=${res.status}`);
+    return text;
+  }
+
+  return { status, chat, transcribe, visionRead, visionChat, startStream, streamAudio, finishStream, cancelStream };
 }
 
 // POST JSON with Node's http module. Unlike fetch(), it sets no timeout, so a long reply can finish.

@@ -9,6 +9,8 @@ const browserTabs = require('./browser_tabs');
 const terminal = require('./terminal');
 const { createAssistant, watchFnKey, requestMicrophone } = require('./assistant');
 const { createAgent } = require('./agent');
+const computer = require('./window_driver');
+const computerAgent = require('./computer_agent');
 const { createLogger } = require('./logger');
 
 const isPackaged = app.isPackaged;
@@ -182,6 +184,15 @@ function registerIpc() {
     callBackend(method, apiPath, body),
   );
 
+  // OpenAPI specs bundled with the app (renderer/openapi, written by python/scripts/export_openapi.py).
+  // Only these names can be read.
+  const OPENAPI_SPECS = ['internal', 'openai'];
+  ipcMain.handle('openapi:get', (_event, name) => {
+    if (!OPENAPI_SPECS.includes(name)) throw new Error(`Unknown API spec: ${name}`);
+    const file = path.join(__dirname, '..', 'renderer', 'openapi', `${name}.json`);
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  });
+
   // Called on every refresh, including before the backend is up, so it reports instead of throwing.
   // The renderer's own log lines (recording, transcription, errors) go to the same file.
   ipcMain.on('log:write', (_event, { level, scope, message }) => {
@@ -222,6 +233,99 @@ function registerIpc() {
       attachment: attachment || null,
       modelId: typeof modelId === 'string' && modelId ? modelId : null,
     });
+  });
+  // Computer use: the vision model drives the mouse and keyboard, after the user allows the run.
+  let computerStop = false;
+  // The image the vision model was last shown, for checking what it sees. Overwritten each step, kept in the
+  // app's data folder only (it shows the TinyTracks window, nothing else).
+  function saveLastScreenshot(dataUrl) {
+    try {
+      const dir = path.join(dataDir(), 'computer');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'last-screenshot.png'), Buffer.from(dataUrl.split(',')[1], 'base64'));
+    } catch (err) {
+      log.warn('computer', `could not save the screenshot: ${err.message}`);
+    }
+  }
+  // The agent only ever sees and drives the TinyTracks window.
+  const targetWindow = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) throw new Error('The TinyTracks window is not open.');
+    return mainWindow;
+  };
+  ipcMain.handle('assistant:computer', async (_event, { messages }) => {
+    if (!Array.isArray(messages) || messages.length === 0) throw new Error('No messages to send.');
+    computerStop = false;
+    await computer.prepare(targetWindow());
+    return computerAgent.run({
+      messages: messages.map((m) => ({ role: String(m.role), content: String(m.content) })),
+      screenshot: async () => {
+        const shot = await computer.screenshot(targetWindow());
+        saveLastScreenshot(shot.dataUrl);
+        return shot;
+      },
+      vision: (msgs) => assistant.visionChat(msgs),
+      progress: (text) => {
+        const win = mainWindow;
+        if (win && !win.isDestroyed()) win.webContents.send('computer:progress', text);
+      },
+      perform: (action, point) => computer.perform(targetWindow(), action, point),
+      confirm: async (goal) => {
+        const opts = {
+          type: 'warning',
+          buttons: ['Allow', 'Cancel'],
+          defaultId: 1,
+          cancelId: 1,
+          message: 'Let TinyTracks control the mouse and keyboard?',
+          detail: `Goal: ${goal}\n\nIt takes up to ${computerAgent.MAX_ACTIONS} actions inside the TinyTracks window. Press Stop in the chat to end it early.`,
+        };
+        const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+        const { response } = parent ? await dialog.showMessageBox(parent, opts) : await dialog.showMessageBox(opts);
+        return response === 0;
+      },
+      isStopped: () => computerStop,
+      log,
+    });
+  });
+  ipcMain.handle('assistant:computer-stop', () => {
+    computerStop = true;
+  });
+  // The Logs tab: returns the log text after `offset` (a byte position from the last read).
+  // The first read starts near the end of the file. A read after rotation starts again from 0.
+  ipcMain.handle('logs:read', (_event, { offset } = {}) => {
+    const file = log.file;
+    let size = 0;
+    try {
+      size = fs.statSync(file).size;
+    } catch {
+      return { text: '', offset: 0, reset: false };
+    }
+    const first = !Number.isInteger(offset) || offset < 0;
+    let start = first ? Math.max(0, size - 64 * 1024) : offset;
+    let reset = false;
+    if (start > size) {
+      start = 0;
+      reset = true;
+    }
+    const len = Math.min(size - start, 512 * 1024);
+    const buf = Buffer.alloc(len);
+    if (len > 0) {
+      const fd = fs.openSync(file, 'r');
+      try {
+        fs.readSync(fd, buf, 0, len, start);
+      } finally {
+        fs.closeSync(fd);
+      }
+    }
+    // Only complete lines: a line still being written waits for the next read.
+    let end = buf.lastIndexOf(0x0a) + 1;
+    if (end === 0) return { text: '', offset: start, reset };
+    let text = buf.subarray(0, end).toString('utf8');
+    // The first read may begin mid-line; drop that fragment.
+    if (first && start > 0) {
+      const nl = text.indexOf('\n');
+      text = nl >= 0 ? text.slice(nl + 1) : '';
+    }
+    return { text, offset: start + end, reset };
   });
   ipcMain.handle('chat:pick-image', () => pickImage());
   // The renderer sends the recorded WAV as an ArrayBuffer (structured clone).
