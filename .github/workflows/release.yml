@@ -87,10 +87,27 @@ jobs:
         if: runner.os == 'macOS'
         run: node build/compile-fn-helper.js
 
+      # macOS only: write the App Store Connect API key to a file for notarization.
+      - name: Prepare notarization key
+        if: runner.os == 'macOS'
+        env:
+          APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+        run: |
+          KEY="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY_ID}.p8"
+          printf '%s' "$APPLE_API_KEY_P8_BASE64" | base64 --decode > "$KEY"
+          chmod 600 "$KEY"
+          echo "APPLE_API_KEY=$KEY" >> "$GITHUB_ENV"
+
+      # macOS builds are signed with the Developer ID certificate (CSC_LINK) and notarized
+      # (APPLE_API_KEY, APPLE_API_KEY_ID, APPLE_API_ISSUER). Windows and Linux stay unsigned.
       - name: Build installer
         env:
-          # Builds are unsigned: no Apple/Windows code-signing certificates are configured.
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ runner.os == 'macOS' && 'true' || 'false' }}
+          CSC_LINK: ${{ runner.os == 'macOS' && secrets.MAC_CERT_P12_BASE64 || '' }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
           # node-gyp reads PYTHON; use the setup-python interpreter that has setuptools.
           export PYTHON="$(python -c 'import sys; print(sys.executable)')"
