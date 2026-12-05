@@ -72,6 +72,16 @@ jobs:
       - name: Install Node dependencies
         run: npm ci
 
+      # electron-builder rebuilds native modules (bufferutil, utp-native, node-pty) with node-gyp.
+      # Its gyp still imports distutils, which Python 3.12+ no longer ships, so give node-gyp a
+      # Python with setuptools (which provides distutils). This interpreter is not bundled in the app.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install setuptools for native module builds
+        run: python -m pip install setuptools
+
       # The macOS build bundles the Fn-key helper from build/bin, which is generated (not in git).
       - name: Build Fn-key helper
         if: runner.os == 'macOS'
@@ -81,7 +91,10 @@ jobs:
         env:
           # Builds are unsigned: no Apple/Windows code-signing certificates are configured.
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: npx electron-builder ${{ matrix.build_args }} --publish never
+        run: |
+          # node-gyp reads PYTHON; use the setup-python interpreter that has setuptools.
+          export PYTHON="$(python -c 'import sys; print(sys.executable)')"
+          npx electron-builder ${{ matrix.build_args }} --publish never
 
       - uses: actions/upload-artifact@v5
         with:
