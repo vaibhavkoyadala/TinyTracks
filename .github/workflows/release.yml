@@ -94,6 +94,8 @@ jobs:
         run: |
           # node-gyp reads PYTHON; use the setup-python interpreter that has setuptools.
           export PYTHON="$(python -c 'import sys; print(sys.executable)')"
+          # Windows: node-gyp 9 finds Visual Studio 2022 only when told the version (ignored elsewhere).
+          export npm_config_msvs_version=2022
           npx electron-builder ${{ matrix.build_args }} --publish never
 
       - uses: actions/upload-artifact@v5
