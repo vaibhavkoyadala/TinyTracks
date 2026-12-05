@@ -12,6 +12,8 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import jinja2
+from jinja2 import nodes
+from jinja2.ext import Extension
 from tokenizers import Tokenizer
 
 from kernel_cache import tuned_kernels
@@ -46,7 +48,7 @@ class LoadedModel:
         self.harmony = template_text is None
         self.template = None
         if not self.harmony:
-            env = jinja2.Environment()
+            env = jinja2.Environment(extensions=[GenerationTag])
             env.globals["raise_exception"] = _raise
             self.template = env.from_string(template_text)
 
@@ -184,6 +186,18 @@ class TextStreamer:
         delta = text[len(self.emitted):]
         self.emitted = text
         return delta
+
+
+class GenerationTag(Extension):
+    """Transformers' `{% generation %}...{% endgeneration %}` marks assistant tokens for training masks.
+    It changes nothing in the rendered prompt, so the body is rendered as-is."""
+
+    tags = {"generation"}
+
+    def parse(self, parser):
+        lineno = next(parser.stream).lineno
+        body = parser.parse_statements(["name:endgeneration"], drop_needle=True)
+        return nodes.Scope(body, lineno=lineno)
 
 
 def _raise(message: str):
