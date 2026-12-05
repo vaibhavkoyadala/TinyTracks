@@ -39,12 +39,16 @@ class LoadedModel:
 
         # Models without a chat template in tokenizer_config (GPT-OSS) use the Harmony format.
         tok_cfg = json.loads((model_dir / "tokenizer_config.json").read_text())
-        self.harmony = "chat_template" not in tok_cfg
+        # Some checkpoints keep the template in chat_template.jinja instead of tokenizer_config.json.
+        template_text = tok_cfg.get("chat_template")
+        if template_text is None and (model_dir / "chat_template.jinja").exists():
+            template_text = (model_dir / "chat_template.jinja").read_text()
+        self.harmony = template_text is None
         self.template = None
         if not self.harmony:
             env = jinja2.Environment()
             env.globals["raise_exception"] = _raise
-            self.template = env.from_string(tok_cfg["chat_template"])
+            self.template = env.from_string(template_text)
 
         self.stop_ids = self._stop_ids(model_dir)
 

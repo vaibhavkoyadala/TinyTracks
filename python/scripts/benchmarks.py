@@ -36,7 +36,7 @@ from downloads import Busy
 from gpu_worker import GpuWorker
 from llm_loader import SUPPORTED_ARCHITECTURES
 from llm_runtime import LoadedModel
-from serving import VISION_MAX_CONTEXT, Serving, VISION_ARCHITECTURES
+from serving import QWEN35_ARCHITECTURES, VISION_MAX_CONTEXT, Serving, VISION_ARCHITECTURES
 from store import Store
 from vl_runtime import LoadedVLM
 
@@ -90,7 +90,7 @@ class BenchmarkManager:
             self.store.create_job({
                 "id": job_id, "model_id": model_id, "widths": ",".join(map(str, widths)),
                 "gen_tokens": gen_tokens,
-                "prompt": (prompt or (VISION_DEFAULT_PROMPT if architecture in VISION_ARCHITECTURES else DEFAULT_PROMPT)).strip(),
+                "prompt": (prompt or (VISION_DEFAULT_PROMPT if architecture in VISION_ARCHITECTURES - QWEN35_ARCHITECTURES else DEFAULT_PROMPT)).strip(),
                 "status": "queued",
                 "auto": auto,
             })
@@ -243,7 +243,8 @@ class BenchmarkManager:
 
     def _measure(self, model_id: str, beam: int, gen_tokens: int, prompt: str):
         """Runs on the GpuWorker thread. Returns (result, kernels, device)."""
-        if CATALOG_BY_ID[model_id]["architecture"] in VISION_ARCHITECTURES:
+        # Qwen3.5 is measured as text: the image path (LoadedQwen35) is not part of the benchmark yet.
+        if CATALOG_BY_ID[model_id]["architecture"] in VISION_ARCHITECTURES - QWEN35_ARCHITECTURES:
             return self._measure_vision(model_id, beam, gen_tokens, prompt)
         device = Device.DEFAULT
         before = _beam_rows() if beam else {}

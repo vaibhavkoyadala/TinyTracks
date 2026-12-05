@@ -724,6 +724,65 @@ CATALOG: list[dict] = [
             },
         ],
     },
+    {
+        "id": "qwen3.5-4b",
+        "name": "Qwen3.5-4B",
+        "family": "vision",
+        "architecture": "Qwen3_5ForConditionalGeneration",
+        "description": "Alibaba Qwen3.5 hybrid vision-language model (4B): Gated DeltaNet and attention layers. Takes text and images through /v1/chat/completions.",
+        "repo": "Qwen/Qwen3.5-4B",
+        "revision": "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
+        "files": [
+            {
+                "filename": "config.json",
+                "source_url": "https://huggingface.co/Qwen/Qwen3.5-4B/resolve/851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a/config.json",
+                "size_bytes": 3161,
+                "sha256": "ddc63e1c717afa86c865bb5e01313d89d72bb53b97ad4a8a03ba8510c0621670",
+            },
+            {
+                "filename": "tokenizer_config.json",
+                "source_url": "https://huggingface.co/Qwen/Qwen3.5-4B/resolve/851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a/tokenizer_config.json",
+                "size_bytes": 16710,
+                "sha256": "316230d6a809701f4db5ea8f8fc862bc3a6f3229c937c174e674ff3ca0a64ac8",
+            },
+            {
+                "filename": "chat_template.jinja",
+                "source_url": "https://huggingface.co/Qwen/Qwen3.5-4B/resolve/851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a/chat_template.jinja",
+                "size_bytes": 7756,
+                "sha256": "a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715",
+            },
+            {
+                "filename": "tokenizer.json",
+                "source_url": "https://huggingface.co/Qwen/Qwen3.5-4B/resolve/851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a/tokenizer.json",
+                "size_bytes": 12807982,
+                "sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+            },
+            {
+                "filename": "model.safetensors.index.json",
+                "source_url": "https://huggingface.co/Qwen/Qwen3.5-4B/resolve/851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a/model.safetensors.index.json",
+                "size_bytes": 76196,
+                "sha256": "cf3f798ee02ba45f9622aa8892a47369ab667d0afbf154ee7c2212de42e6302d",
+            },
+            {
+                "filename": "preprocessor_config.json",
+                "source_url": "https://huggingface.co/Qwen/Qwen3.5-4B/resolve/851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a/preprocessor_config.json",
+                "size_bytes": 390,
+                "sha256": "27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516",
+            },
+            {
+                "filename": "model.safetensors-00001-of-00002.safetensors",
+                "source_url": "https://huggingface.co/Qwen/Qwen3.5-4B/resolve/851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a/model.safetensors-00001-of-00002.safetensors",
+                "size_bytes": 5329398688,
+                "sha256": "26a93f066e1916adb13453dae5a0c707c0fbc71299ed98779571a907b8e74c61",
+            },
+            {
+                "filename": "model.safetensors-00002-of-00002.safetensors",
+                "source_url": "https://huggingface.co/Qwen/Qwen3.5-4B/resolve/851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a/model.safetensors-00002-of-00002.safetensors",
+                "size_bytes": 3990429408,
+                "sha256": "cb544bd9bfae93dc59b0f22b292f5933573854a7f9b97835c67060d7d910e188",
+            },
+        ],
+    },
 ]
 
 CATALOG_BY_ID: dict[str, dict] = {m["id"]: m for m in CATALOG}

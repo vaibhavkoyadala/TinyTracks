@@ -107,7 +107,7 @@ curl http://127.0.0.1:8080/v1/audio/transcriptions \
 
 ### What can be served
 
-Llama and Qwen2 checkpoints serve `/v1/chat/completions` (SmolLM2-135M, Qwen2.5-0.5B). Whisper checkpoints serve `/v1/audio/transcriptions`. The other catalog
+Llama and Qwen2 checkpoints serve `/v1/chat/completions` (SmolLM2-135M, Qwen2.5-0.5B). Qwen3.5-4B serves text and image chat (`python/scripts/llm_qwen35.py`, `python/scripts/qwen35_runtime.py`). Its prompts are prefilled in chunks of up to 32 tokens, so prefill is slower than the dense models' but reuses the cache across turns. Whisper checkpoints serve `/v1/audio/transcriptions`. The other catalog
 models show "not servable yet" and their Play button stays disabled. Weights must fit in memory, because
 they are copied onto the GPU when loaded.
 

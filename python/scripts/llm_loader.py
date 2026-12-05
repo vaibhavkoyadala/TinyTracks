@@ -13,7 +13,8 @@ from pathlib import Path
 from tinygrad import Device, Tensor, dtypes, nn
 from llm_model import DenseConfig, Transformer
 
-SUPPORTED_ARCHITECTURES = {"LlamaForCausalLM", "Qwen2ForCausalLM", "GptOssForCausalLM"}
+SUPPORTED_ARCHITECTURES = {"LlamaForCausalLM", "Qwen2ForCausalLM", "GptOssForCausalLM",
+                           "Qwen3_5ForConditionalGeneration"}
 
 # HF tensor name -> tinygrad (GGUF-style) name, relative to a layer's "model.layers.N." prefix
 _LAYER_MAP = {
@@ -90,6 +91,10 @@ def load_transformer(model_dir: Path, max_context: int) -> tuple[Transformer, di
     if arch not in SUPPORTED_ARCHITECTURES:
         raise UnsupportedArchitecture(f"architecture {arch or 'unknown'} is not supported for live serving yet")
 
+    if arch == "Qwen3_5ForConditionalGeneration":
+        # Hybrid Gated DeltaNet + attention. Reads only the text weights (vision and MTP are skipped).
+        from llm_qwen35 import load_qwen35
+        return load_qwen35(model_dir, max_context), cfg
     # Copy every tensor onto the compute device and realize it now. Lazy DISK-backed tensors
     # make the JIT produce kernels with the wrong shapes, and the weights must sit in memory anyway.
     raw = {k: v.to(Device.DEFAULT).realize() for k, v in _load_raw_weights(model_dir).items()}

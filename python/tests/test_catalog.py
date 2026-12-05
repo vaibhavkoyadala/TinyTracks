@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 from catalog import CATALOG, CATALOG_BY_ID  # noqa: E402
+from llm_loader import SUPPORTED_ARCHITECTURES  # noqa: E402
 from serving import VISION_ARCHITECTURES  # noqa: E402
 
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -37,6 +38,16 @@ class CatalogTest(unittest.TestCase):
         self.assertIn(model["architecture"], VISION_ARCHITECTURES)
         self.assertIn("computer-use", model["description"])
         self.assertEqual(len([f for f in model["files"] if f["filename"].endswith(".safetensors")]), 2)
+
+    def test_qwen3_5_4b_is_a_servable_text_model(self):
+        model = CATALOG_BY_ID["qwen3.5-4b"]
+        self.assertEqual(model["architecture"], "Qwen3_5ForConditionalGeneration")
+        self.assertIn(model["architecture"], SUPPORTED_ARCHITECTURES)
+        self.assertEqual(model["family"], "vision")
+        self.assertIn("preprocessor_config.json", [f["filename"] for f in model["files"]])
+        shards = [f["filename"] for f in model["files"] if f["filename"].endswith(".safetensors")]
+        self.assertEqual(len(shards), 2)
+        self.assertIn("model.safetensors.index.json", [f["filename"] for f in model["files"]])
 
 
 if __name__ == "__main__":

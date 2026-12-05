@@ -23,9 +23,12 @@ from kernel_cache import best_width
 from store import Store
 from whisper_runtime import LoadedWhisper
 from vl_runtime import ImageNotSupported, LoadedVLM, FAMILIES as VL_FAMILIES
+from qwen35_runtime import LoadedQwen35
 
 AUDIO_ARCHITECTURES = {"WhisperForConditionalGeneration"}
-VISION_ARCHITECTURES = set().union(*(family.ARCHITECTURES for family in VL_FAMILIES))
+# Qwen3.5 takes images too, but through its own runtime (its text model is the hybrid one).
+QWEN35_ARCHITECTURES = {"Qwen3_5ForConditionalGeneration"}
+VISION_ARCHITECTURES = set().union(*(family.ARCHITECTURES for family in VL_FAMILIES)) | QWEN35_ARCHITECTURES
 SERVABLE_ARCHITECTURES = SUPPORTED_ARCHITECTURES | AUDIO_ARCHITECTURES | VISION_ARCHITECTURES
 VISION_MAX_CONTEXT = 4096
 
@@ -102,6 +105,9 @@ class Serving:
         arch = CATALOG_BY_ID[model_id]["architecture"]
         if arch in AUDIO_ARCHITECTURES:
             return LoadedWhisper(model_id, self.model_dir(model_id))
+        if arch in QWEN35_ARCHITECTURES:
+            return LoadedQwen35(model_id, self.model_dir(model_id), self.max_context,
+                                tuned_width=best_width(self.store, model_id))
         if arch in VISION_ARCHITECTURES:
             return LoadedVLM(model_id, self.model_dir(model_id), VISION_MAX_CONTEXT)
         return LoadedModel(model_id, self.model_dir(model_id), self.max_context,
@@ -185,7 +191,7 @@ class Serving:
             raise NotLive(f"{model_id} is not live; press Play in TinyTracks to serve it")
         if model.kind != "chat":
             raise WrongModelKind(f"{model_id} is a speech model; send audio to /v1/audio/transcriptions")
-        if isinstance(model, LoadedVLM):
+        if getattr(model, "accepts_images", False):
             prompt = model.prepare_prompt(messages, list(images or []))
             n_prompt = len(prompt.ids)
         else:
