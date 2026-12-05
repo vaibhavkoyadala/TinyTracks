@@ -14,7 +14,7 @@ from tinygrad import Device, Tensor, dtypes, nn
 from llm_model import DenseConfig, Transformer
 
 SUPPORTED_ARCHITECTURES = {"LlamaForCausalLM", "Qwen2ForCausalLM", "GptOssForCausalLM",
-                           "Qwen3_5ForConditionalGeneration"}
+                           "Inkling2LoopForConditionalGeneration", "Qwen3_5ForConditionalGeneration"}
 
 # HF tensor name -> tinygrad (GGUF-style) name, relative to a layer's "model.layers.N." prefix
 _LAYER_MAP = {
@@ -91,6 +91,10 @@ def load_transformer(model_dir: Path, max_context: int) -> tuple[Transformer, di
     if arch not in SUPPORTED_ARCHITECTURES:
         raise UnsupportedArchitecture(f"architecture {arch or 'unknown'} is not supported for live serving yet")
 
+    if arch == "Inkling2LoopForConditionalGeneration":
+        # Its checkpoint (NVFP4 experts, original tensor names) is read by llm_inkling2 itself.
+        from llm_inkling2 import load_inkling2
+        return load_inkling2(model_dir, max_context), cfg
     if arch == "Qwen3_5ForConditionalGeneration":
         # Hybrid Gated DeltaNet + attention. Reads only the text weights (vision and MTP are skipped).
         from llm_qwen35 import load_qwen35
