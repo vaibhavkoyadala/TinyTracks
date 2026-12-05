@@ -50,7 +50,166 @@ document.querySelectorAll('.tab').forEach((btn) => {
     refreshActiveTab();
     if (activeTab === 'apispec') refreshApiSpec();
     if (activeTab === 'logs') startLogs(); else stopLogs();
+    if (activeTab === 'torrents') startTorrents(); else stopTorrents();
   });
+});
+
+// ----- torrents -------------------------------------------------------------------------
+// Share a folder with a friend, or download one from a magnet link (electron/torrents.js).
+// Polls every second while the tab is open. Names and paths come from other people's peers,
+// so they are only ever set as text.
+
+const torrentClosed = new Set(); // info hashes whose file list is hidden; lists are open by default
+let torrentTimer = null;
+
+const TORRENT_STATES = { metadata: 'Getting file list', downloading: 'Downloading', done: 'Downloaded', sharing: 'Sharing' };
+
+function startTorrents() {
+  if (torrentTimer) return;
+  refreshTorrents();
+  torrentTimer = setInterval(refreshTorrents, 1000);
+}
+
+function stopTorrents() {
+  if (torrentTimer) clearInterval(torrentTimer);
+  torrentTimer = null;
+}
+
+function torrentMsg(text, isError = false) {
+  const m = $('torrent-msg');
+  m.textContent = text || '';
+  m.className = isError ? 'msg error' : 'msg';
+  m.hidden = !text;
+}
+
+async function refreshTorrents() {
+  try {
+    renderTorrents(await window.torrents.list());
+  } catch (err) {
+    torrentMsg(err.message, true);
+  }
+}
+
+function renderTorrents(list) {
+  $('torrent-empty').hidden = list.length > 0;
+  $('torrent-list').replaceChildren(...list.map(torrentRow));
+}
+
+function torrentRow(t) {
+  const open = !torrentClosed.has(t.infoHash);
+  const stats = [
+    TORRENT_STATES[t.state] || t.state,
+    `${Math.round(t.progress * 100)}%`,
+    `${t.peers} ${t.peers === 1 ? 'peer' : 'peers'}`,
+    t.length ? formatBytes(t.length) : null,
+  ].filter(Boolean).join(' · ');
+
+  const copy = el('button', { type: 'button', class: 'text-btn', text: 'Copy link' });
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(t.magnet);
+      copy.textContent = 'Copied';
+    } catch {
+      copy.textContent = 'Failed';
+    }
+    setTimeout(() => { copy.textContent = 'Copy link'; }, 1200);
+  });
+
+  const toggle = el('button', {
+    type: 'button',
+    class: 'text-btn',
+    'aria-expanded': String(open),
+    text: open ? '▾' : '▸',
+    'aria-label': open ? 'Hide files' : 'Show files',
+  });
+  toggle.addEventListener('click', () => {
+    if (open) torrentClosed.add(t.infoHash); else torrentClosed.delete(t.infoHash);
+    refreshTorrents();
+  });
+
+  const remove = el('button', { type: 'button', class: 'text-btn', text: 'Remove' });
+  remove.addEventListener('click', () => removeTorrent(t.infoHash));
+
+  const children = [
+    el('div', { class: 'torrent-head' },
+      toggle,
+      el('strong', { text: t.name }),
+      el('span', { class: 'sub', text: stats }),
+      el('span', { class: 'torrent-spacer' }),
+      t.magnet ? copy : null,
+      remove,
+    ),
+  ];
+  if (t.savePath && (t.state === 'done' || t.state === 'sharing')) {
+    children.push(el('p', { class: 'sub torrent-path', text: `Saved to ${t.savePath}` }));
+  }
+  if (open) {
+    if (t.files.length) {
+      children.push(el('ul', { class: 'torrent-files' }, ...t.files.map((f) => torrentFileRow(t, f))));
+    } else {
+      children.push(el('p', { class: 'sub', text: 'Waiting for the file list from peers…' }));
+    }
+  }
+  return el('li', { class: 'torrent' }, ...children);
+}
+
+// One file in a torrent. Unchecking it stops that file from downloading.
+function torrentFileRow(t, f) {
+  const box = el('input', { type: 'checkbox', 'aria-label': `Download ${f.path}` });
+  box.checked = f.selected;
+  box.addEventListener('change', async () => {
+    try {
+      await window.torrents.selectFile(t.infoHash, f.index, box.checked);
+      refreshTorrents();
+    } catch (err) {
+      torrentMsg(err.message, true);
+      box.checked = !box.checked;
+    }
+  });
+  const depth = f.path.split('/').length - 1;
+  const li = el('li', { class: 'torrent-file' },
+    box,
+    el('span', { class: 'torrent-file-path', text: f.path.split('/').pop() }),
+    el('span', { class: 'sub', text: `${formatBytes(f.length)} · ${Math.round(f.progress * 100)}%` }),
+  );
+  li.style.paddingLeft = `${depth * 18}px`;
+  li.title = f.path;
+  return li;
+}
+
+async function shareFolder() {
+  try {
+    const t = await window.torrents.share();
+    if (t) torrentMsg(`Sharing ${t.name}. Send your friend the magnet link from the Copy link button.`);
+    refreshTorrents();
+  } catch (err) {
+    torrentMsg(err.message, true);
+  }
+}
+
+async function removeTorrent(infoHash) {
+  try {
+    await window.torrents.remove(infoHash);
+    torrentClosed.delete(infoHash);
+    torrentMsg('Stopped. Files already saved are still on disk.');
+    refreshTorrents();
+  } catch (err) {
+    torrentMsg(err.message, true);
+  }
+}
+
+$('torrent-share').addEventListener('click', shareFolder);
+$('torrent-add-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const input = $('torrent-magnet');
+  try {
+    await window.torrents.add(input.value);
+    input.value = '';
+    torrentMsg('Downloading. Files appear once peers send the file list.');
+    refreshTorrents();
+  } catch (err) {
+    torrentMsg(err.message, true);
+  }
 });
 
 // ----- logs -----------------------------------------------------------------------------

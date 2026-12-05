@@ -12,6 +12,15 @@ contextBridge.exposeInMainWorld('browser', {
   },
 });
 
+// Torrents: share a folder or download one from a magnet link (electron/torrents.js).
+contextBridge.exposeInMainWorld('torrents', {
+  list: () => ipcRenderer.invoke('torrents:list'),
+  share: () => ipcRenderer.invoke('torrents:share'),
+  add: (magnet) => ipcRenderer.invoke('torrents:add', { magnet }),
+  selectFile: (infoHash, index, selected) => ipcRenderer.invoke('torrents:select', { infoHash, index, selected }),
+  remove: (infoHash) => ipcRenderer.invoke('torrents:remove', { infoHash }),
+});
+
 // Terminal tabs: one shell per tab, run by electron/terminal.js.
 contextBridge.exposeInMainWorld('terminal', {
   command: (message) => ipcRenderer.send('terminal:command', message),
