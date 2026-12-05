@@ -7,6 +7,7 @@ const path = require('node:path');
 const { startBrowserControl } = require('./browser_control');
 const browserTabs = require('./browser_tabs');
 const terminal = require('./terminal');
+const torrents = require('./torrents');
 const { createAssistant, watchFnKey, requestMicrophone } = require('./assistant');
 const { createAgent } = require('./agent');
 const computer = require('./window_driver');
@@ -214,6 +215,15 @@ function registerIpc() {
   ipcMain.on('browser:command', (event, message) => browserTabs.handleCommand(event, message));
   // Terminal tabs: keystrokes and sizes in, output on 'terminal:event'.
   ipcMain.on('terminal:command', (event, message) => terminal.handleCommand(event, message));
+
+  // Torrents: share a folder or download one from a magnet link. See electron/torrents.js.
+  ipcMain.handle('torrents:list', () => torrents.list());
+  ipcMain.handle('torrents:share', () => torrents.share());
+  ipcMain.handle('torrents:add', (_event, { magnet }) => torrents.add(magnet));
+  ipcMain.handle('torrents:select', (_event, { infoHash, index, selected }) =>
+    torrents.selectFile(infoHash, index, Boolean(selected)),
+  );
+  ipcMain.handle('torrents:remove', (_event, { infoHash }) => torrents.remove(infoHash));
 
   ipcMain.handle('assistant:status', async () => {
     try {
@@ -487,6 +497,7 @@ app.whenReady().then(async () => {
   log.info('app', `started ${app.getVersion()} packaged=${isPackaged} platform=${process.platform} electron=${process.versions.electron}`);
   log.info('app', `log file ${log.file}`);
   registerIpc();
+  torrents.init({ downloadsPath: path.join(app.getPath('downloads'), 'TinyTracks'), logger: log });
   createWindow();
   createOverlay();
   requestMicrophone();
@@ -512,6 +523,7 @@ app.on('before-quit', () => {
   quitting = true;
   if (browserControl) browserControl.stop();
   terminal.killAll();
+  torrents.killAll();
   if (fnKey) fnKey.stop();
   if (pyProc) pyProc.kill();
 });

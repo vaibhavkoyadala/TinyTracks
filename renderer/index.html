@@ -91,6 +91,8 @@
             <button class="tab" role="tab" data-tab="health" aria-selected="false">Health</button>
             <p class="nav-group">Voice</p>
             <button class="tab" role="tab" data-tab="voice" aria-selected="false">Push to talk</button>
+            <p class="nav-group">Files</p>
+            <button class="tab" role="tab" data-tab="torrents" aria-selected="false">Torrents</button>
             <p class="nav-group">Developer</p>
             <button class="tab" role="tab" data-tab="logs" aria-selected="false">Logs</button>
           </nav>
@@ -283,6 +285,22 @@
             <section id="tab-health" class="tab-body" role="tabpanel">
               <h2 class="section">Health</h2>
               <pre id="health-out" class="output"></pre>
+            </section>
+
+            <!-- Torrents: share a folder with a friend, or download one from a magnet link -->
+            <section id="tab-torrents" class="tab-body" role="tabpanel">
+              <h2 class="section">Torrents</h2>
+              <p class="sub">Share a folder directly with a friend. Keep TinyTracks open while they download: shares stop when you quit.</p>
+              <div class="btn-row torrent-actions">
+                <button type="button" id="torrent-share">Share a folder…</button>
+              </div>
+              <form id="torrent-add-form" class="torrent-add">
+                <input id="torrent-magnet" type="text" placeholder="Paste a magnet link from a friend" aria-label="Magnet link" autocomplete="off" spellcheck="false">
+                <button type="submit" class="primary">Download</button>
+              </form>
+              <p id="torrent-msg" class="msg" hidden></p>
+              <ul id="torrent-list" class="torrent-list"></ul>
+              <p id="torrent-empty" class="sub" hidden>Nothing shared or downloading yet.</p>
             </section>
 
             <!-- Logs: the app log, updated every second while this tab is open -->
